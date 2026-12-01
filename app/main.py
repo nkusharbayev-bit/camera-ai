@@ -47,7 +47,11 @@ def main(argv=None) -> None:
         notifier = NullNotifier()
 
     src = open_source(source, args.fps or cam.fps)
-    tracker = YoloPoseTracker(cfg.model, conf=cfg.conf, imgsz=cfg.imgsz, device=cfg.device)
+    if cfg.model.endswith(".onnx"):
+        from .onnx_detector import OnnxPoseTracker
+        tracker = OnnxPoseTracker(cfg.model, conf=cfg.conf, imgsz=cfg.imgsz, threads=4, fps=src.fps)
+    else:
+        tracker = YoloPoseTracker(cfg.model, conf=cfg.conf, imgsz=cfg.imgsz, device=cfg.device)
     pipe = CameraPipeline(cam.id, cam.name, tracker, zone_map, cfg.rules, EventStore(cfg.db_path),
                           notifier, cfg.data_dir, src.fps, cfg.clip_pre_seconds, cfg.clip_post_seconds)
 

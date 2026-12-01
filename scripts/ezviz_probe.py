@@ -48,7 +48,7 @@ def main():
     ap.add_argument("--channel", type=int, default=1)
     ap.add_argument("--minutes", type=float, default=60)
     ap.add_argument("--base", default=DEFAULT_BASE)
-    ap.add_argument("--model", default="models/yolo11n-pose-416.onnx")
+    ap.add_argument("--model", default="models/pose.onnx")
     args = ap.parse_args()
 
     c = EzvizClient(os.environ["EZVIZ_APP_KEY"], os.environ["EZVIZ_APP_SECRET"], args.base)

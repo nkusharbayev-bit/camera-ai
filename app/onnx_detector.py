@@ -4,8 +4,9 @@ Used by the Windows store agent so the installer stays small and runs fast on
 an ordinary CPU. Expects a YOLO pose model exported to ONNX
 (output shape (1, 56, N): 4 box + 1 score + 17*3 keypoints).
 
-Tracking is a simple IoU tracker: good enough for a shop camera where a few
-people move at walking speed, and it has no extra dependencies.
+Tracking uses ByteTrack (vendored, MIT) with Kalman motion prediction and a second
+association pass for low-confidence detections -- important when people cross or
+are partly hidden. `IouTracker` is a minimal fallback kept for tests.
 """
 from __future__ import annotations
 
@@ -97,31 +98,35 @@ class IouTracker:
 
 class OnnxPoseTracker:
     def __init__(self, model_path: str, conf: float = 0.4, iou: float = 0.5, imgsz: int = 640,
-                 threads: int = 2):
+                 threads: int = 2, fps: float = 10.0, low_conf: float = 0.1):
         import onnxruntime as ort
 
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = threads
         self.session = ort.InferenceSession(model_path, opts, providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name
+        from .bytetrack import ByteTrack
+
         self.conf = conf
+        self.low_conf = min(low_conf, conf)
         self.iou = iou
         self.imgsz = imgsz
-        self.tracker = IouTracker()
+        self.tracker = ByteTrack(track_activation_threshold=conf, frame_rate=max(1, int(round(fps))))
 
-    def detect(self, frame: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def detect(self, frame: np.ndarray, conf: float | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        conf = self.conf if conf is None else conf
         img, r, (left, top) = letterbox(frame, self.imgsz)
         blob = cv2.cvtColor(img, cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None].astype(np.float32) / 255.0
         out = self.session.run(None, {self.input_name: blob})[0][0].T  # (N, 56)
         scores = out[:, 4]
-        keep = scores >= self.conf
+        keep = scores >= conf
         out, scores = out[keep], scores[keep]
         if len(out) == 0:
             return np.zeros((0, 4)), np.zeros(0), np.zeros((0, 17, 3))
         cx, cy, w, h = out[:, 0], out[:, 1], out[:, 2], out[:, 3]
         boxes = np.stack([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], axis=1)
         idx = cv2.dnn.NMSBoxes([[float(b[0]), float(b[1]), float(b[2] - b[0]), float(b[3] - b[1])] for b in boxes],
-                               scores.tolist(), self.conf, self.iou)
+                               scores.tolist(), conf, self.iou)
         idx = np.array(idx).reshape(-1)
         boxes, scores, kps = boxes[idx], scores[idx], out[idx, 5:].reshape(-1, 17, 3).copy()
         # undo letterbox
@@ -135,6 +140,14 @@ class OnnxPoseTracker:
         return boxes, scores, kps
 
     def update(self, frame: np.ndarray, frame_index: int) -> list[Person]:
-        boxes, scores, kps = self.detect(frame)
-        ids = self.tracker.update(boxes)
-        return [Person(tid, tuple(map(float, b)), float(s), k) for tid, b, s, k in zip(ids, boxes, scores, kps)]
+        from .bytetrack import box_iou_batch, matching
+
+        boxes, scores, kps = self.detect(frame, self.low_conf)
+        tracks = self.tracker.update_with_tensors(np.hstack([boxes, scores[:, None]]) if len(boxes)
+                                                  else np.zeros((0, 5)))
+        if not tracks or not len(boxes):
+            return []
+        ious = box_iou_batch(boxes, np.asarray([t.tlbr for t in tracks]))
+        matches, _, _ = matching.linear_assignment(1 - ious, 0.5)
+        return [Person(int(tracks[ti].external_track_id), tuple(map(float, boxes[di])), float(scores[di]), kps[di])
+                for di, ti in matches]
