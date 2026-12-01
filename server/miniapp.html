@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Zonalar</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { --bg: var(--tg-theme-bg-color, #fff); --text: var(--tg-theme-text-color, #111);
+          --hint: var(--tg-theme-hint-color, #888); --btn: var(--tg-theme-button-color, #2481cc);
+          --btn-text: var(--tg-theme-button-text-color, #fff); --sec: var(--tg-theme-secondary-bg-color, #f1f1f4); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 -apple-system, system-ui, sans-serif; }
+  header { padding: 10px 12px 4px; }
+  h1 { font-size: 17px; margin: 0 0 2px; }
+  .hint { color: var(--hint); font-size: 13px; }
+  .kinds { display: flex; gap: 6px; padding: 8px 12px; overflow-x: auto; }
+  .kinds button { flex: 0 0 auto; border: 2px solid transparent; border-radius: 18px; padding: 7px 12px;
+                  font: inherit; font-weight: 600; color: #fff; }
+  .kinds button.on { border-color: var(--text); }
+  #wrap { position: relative; margin: 0 12px; touch-action: none; }
+  canvas { width: 100%; display: block; border-radius: 10px; background: #222; }
+  .row { display: flex; gap: 8px; padding: 10px 12px; }
+  .row button { flex: 1; border: 0; border-radius: 10px; padding: 11px; font: inherit; background: var(--sec); color: var(--text); }
+  .row button.main { background: var(--btn); color: var(--btn-text); font-weight: 600; }
+  ul { margin: 0; padding: 0 12px 16px; list-style: none; }
+  li { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; margin-top: 6px;
+       background: var(--sec); border-radius: 10px; }
+  li button { border: 0; background: none; font-size: 18px; color: var(--hint); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
+  #err { color: #d33; padding: 0 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Zonalar</h1>
+  <div class="hint" id="help">Zona turini tanlang, kadr ustida burchaklarni bosing, so'ng «Zonani yopish».
+    Zona odamning <b>oyog'i</b> turadigan pol qismini qamrab olsin.</div>
+</header>
+<div class="kinds" id="kinds"></div>
+<div id="wrap"><canvas id="cv" width="1280" height="720"></canvas></div>
+<div class="row"><button id="undo">↶ Nuqta</button><button id="close" class="main">Zonani yopish</button></div>
+<div id="err"></div>
+<ul id="list"></ul>
+
+<script>
+const tg = window.Telegram.WebApp;
+tg.ready(); tg.expand();
+const KINDS = {
+  shelf: { label: "Javon", color: "#ff9f0a", tip: "Javon oldidagi pol" },
+  checkout: { label: "Kassa", color: "#30b050", tip: "Xaridor to'lov paytida turadigan joy" },
+  exit: { label: "Chiqish", color: "#ff3b30", tip: "Eshik oldidagi pol" },
+  staff: { label: "Xodim", color: "#b06ad0", tip: "Kassir/sotuvchi o'tiradigan joy" },
+};
+const q = new URLSearchParams(location.search);
+const KIND = q.get("t"), ID = q.get("id");
+const H = { "X-Init-Data": tg.initData };
+let zones = [], current = [], kind = "shelf", img = new Image();
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const $ = (id) => document.getElementById(id);
+
+function renderKinds() {
+  $("kinds").innerHTML = "";
+  for (const [k, v] of Object.entries(KINDS)) {
+    const b = document.createElement("button");
+    b.textContent = v.label; b.style.background = v.color; if (k === kind) b.className = "on";
+    b.onclick = () => { kind = k; current = []; renderKinds(); draw(); $("help").textContent = v.tip + " atrofini belgilang."; };
+    $("kinds").appendChild(b);
+  }
+}
+function poly(pts, color, closed) {
+  if (!pts.length) return;
+  const lw = Math.max(3, cv.width / 300);
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach(p => ctx.lineTo(p[0], p[1]));
+  if (closed) { ctx.closePath(); ctx.fillStyle = color + "55"; ctx.fill(); }
+  ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.stroke();
+  pts.forEach(p => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(p[0], p[1], lw * 2, 0, 7); ctx.fill(); });
+}
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (img.naturalWidth) ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  zones.forEach(z => {
+    poly(z.points, KINDS[z.kind].color, true);
+    ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(cv.width / 28)}px sans-serif`;
+    ctx.fillText(z.name, z.points[0][0] + 6, z.points[0][1] + cv.width / 26);
+  });
+  poly(current, KINDS[kind].color, false);
+  $("list").innerHTML = "";
+  zones.forEach((z, i) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span><span class="dot" style="background:${KINDS[z.kind].color}"></span>${z.name}</span>`;
+    const del = document.createElement("button"); del.textContent = "✕";
+    del.onclick = () => { zones.splice(i, 1); draw(); updateMain(); };
+    li.appendChild(del); $("list").appendChild(li);
+  });
+}
+function updateMain() {
+  if (zones.length) { tg.MainButton.setText("Saqlash"); tg.MainButton.show(); } else tg.MainButton.hide();
+}
+cv.addEventListener("pointerdown", (ev) => {
+  const r = cv.getBoundingClientRect();
+  current.push([Math.round((ev.clientX - r.left) * cv.width / r.width), Math.round((ev.clientY - r.top) * cv.height / r.height)]);
+  tg.HapticFeedback && tg.HapticFeedback.selectionChanged();
+  draw();
+});
+$("undo").onclick = () => { current.pop(); draw(); };
+$("close").onclick = () => {
+  if (current.length < 3) { tg.showAlert("Kamida 3 ta nuqta qo'ying"); return; }
+  const n = zones.filter(z => z.kind === kind).length + 1;
+  zones.push({ name: KINDS[kind].label + (n > 1 ? " " + n : ""), kind, points: current });
+  current = []; draw(); updateMain();
+};
+tg.MainButton.onClick(() => {
+  const kinds = new Set(zones.map(z => z.kind));
+  if (!kinds.has("exit")) {
+    tg.showConfirm("CHIQISH zonasi yo'q. Bu kamerada signal chiqmaydi. Baribir saqlansinmi?", ok => ok && save());
+  } else save();
+});
+async function save() {
+  tg.MainButton.showProgress();
+  const r = await fetch(`/api/${KIND}/${ID}/zones`, { method: "PUT", headers: { ...H, "Content-Type": "application/json" },
+    body: JSON.stringify({ zones }) });
+  tg.MainButton.hideProgress();
+  if (r.ok) { tg.HapticFeedback && tg.HapticFeedback.notificationOccurred("success"); tg.close(); }
+  else { const e = await r.json().catch(() => ({})); tg.showAlert("Xato: " + (e.detail || r.status)); }
+}
+
+(async () => {
+  renderKinds();
+  try {
+    const r = await fetch(`/api/${KIND}/${ID}`, { headers: H });
+    if (!r.ok) throw new Error((await r.json()).detail || r.status);
+    const d = await r.json();
+    $("title").textContent = "Zonalar — " + d.name;
+    zones = d.zones || [];
+    if (d.has_frame) {
+      const b = await (await fetch(`/api/${KIND}/${ID}/frame`, { headers: H })).blob();
+      img.onload = () => { cv.width = img.naturalWidth; cv.height = img.naturalHeight; draw(); };
+      img.src = URL.createObjectURL(b);
+    } else { $("err").textContent = "Kamera kadri yo'q — botda «Tekshirish» ni bosing."; draw(); }
+    updateMain();
+  } catch (e) { $("err").textContent = "Ochib bo'lmadi: " + e.message; }
+})();
+</script>
+</body>
+</html>

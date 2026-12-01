@@ -3,3 +3,4 @@ pytest>=8
 # ixtiyoriy: modelni .pt dan ONNX ga eksport qilish va ultralytics bilan solishtirish
 ultralytics>=8.3
 lap>=0.5.12
+python-multipart>=0.0.9  # scripts/fake_telegram.py (e2e)

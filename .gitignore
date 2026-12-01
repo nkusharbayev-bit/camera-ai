@@ -5,3 +5,6 @@ data/
 *.pt
 .env
 .pytest_cache/
+.sandbox-ca.crt
+.env.*
+!.env.example

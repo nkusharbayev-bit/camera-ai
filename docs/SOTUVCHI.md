@@ -1,0 +1,132 @@
+# Sotuvchi qo'llanmasi: serverni o'rnatish va do'konlarni ulash
+
+Bu hujjat sizga (xizmat egasiga) mo'ljallangan. Do'kon egalari faqat Telegram bot bilan ishlaydi.
+
+---
+
+## 1. Kerakli narsalar
+
+| Nima | Qayerdan | Narxi |
+|---|---|---|
+| VPS server: Ubuntu 22.04/24.04, **4 vCPU, 8 GB RAM** | Hetzner (CPX31), DigitalOcean, Contabo yoki mahalliy provayder | ~$15–20/oy |
+| Telegram bot | @BotFather → `/newbot` → tokenni saqlang | bepul |
+| GitHub token (kodni serverga yuklash uchun) | GitHub → Settings → Developer settings → Fine-grained tokens → faqat `camera-ai` repo, **Contents: Read** | bepul |
+
+Domen sotib olish shart emas. O'rnatish skripti `<server-ip>.sslip.io` bepul manzilini va HTTPS sertifikatini o'zi sozlaydi.
+
+---
+
+## 2. Serverga o'rnatish (taxminan 10 daqiqa)
+
+Serverga SSH orqali kiring (Windows'da PowerShell, Mac'da Terminal):
+```bash
+ssh root@SERVER_IP
+```
+
+Kodni GitHub'dan yuklab oling. Parol so'ralganda GitHub tokenini kiriting:
+```bash
+git clone https://github.com/nkusharbayev-bit/camera-ai.git
+```
+
+O'rnatishni boshlang:
+```bash
+cd camera-ai && bash deploy/install.sh
+```
+
+Skript quyidagilarni qiladi:
+1. Docker'ni o'rnatadi.
+2. Bot tokenini so'raydi.
+3. **"Botga /start yozing"** deydi. Telegram'da botingizga `/start` yozing, shunda siz admin bo'lasiz.
+4. Hamma xizmatlarni HTTPS bilan ishga tushiradi va "TAYYOR" deb yozadi.
+
+Telegram'da botga `/admin` yozing. Buyruqlar ro'yxati chiqsa, hammasi ishlayapti.
+
+---
+
+## 3. Yangi do'kon qo'shish
+
+1. Botga yozing:
+   ```
+   /yangi Baraka market
+   ```
+   Bot **6 belgili kod** beradi. Do'konga sinov muddati avtomatik qo'shiladi (`TRIAL_DAYS`, standart 3 kun).
+2. Kodni do'kon egasiga yuboring. U botni ochib, kodni yozadi va do'konga ulanadi (sizga xabar keladi).
+3. Do'kon egasi botda **"➕ Kamera qo'shish"** ni bosadi:
+   - markani tanlaydi (Hikvision / Dahua / RTSP manzil);
+   - IP, port, login, parol va kanal raqamini kiritadi;
+   - bot ulanadi va kameradan rasm yuboradi;
+   - **"✏️ Zonalarni chizish"** tugmasi orqali telefonda barmoq bilan zonalarni chizadi: JAVON, KASSA, CHIQISH va XODIM (kassir o'tiradigan joy).
+4. Zonalar saqlangandan 10–20 soniya o'tib tahlil boshlanadi. Signallar do'kon egasining Telegram'iga rasm va video bilan keladi.
+
+Birinchi do'konlarni **o'zingiz** ulang, chunki kamera tarmog'i sozlamalari (pastda) ko'pincha yordam talab qiladi.
+
+### Kameraga internetdan ulanish (eng ko'p uchraydigan qiyinchilik)
+Server kameraga internet orqali ulanadi. Buning uchun do'kon routerida **port ochilishi** kerak:
+- Routerda: **Port Forwarding** → tashqi port (masalan `8554`) → registrator IP manzili, port `554`.
+- Do'kon internetida **statik IP** bo'lishi kerak, yoki **DDNS** ishlatiladi. Hikvision'da: registrator → Network → DDNS.
+- Botda IP o'rniga do'konning tashqi IP/DDNS manzilini, port o'rniga `8554` ni kiriting.
+- ⚠️ **Xavfsizlik:** registratorning standart parolini albatta murakkab parolga almashtiring. Kamera uchun alohida, faqat ko'rish huquqiga ega foydalanuvchi ochish yanada yaxshi.
+
+> **EZVIZ / Hik-Connect bulut orqali ulanish** (port ochmasdan) kodda bor, lekin haqiqiy kamerada hali sinalmagan.
+> Avval `docs/0-QADAM_EZVIZ_SINOV.md` bo'yicha sinov qiling. Natija ijobiy bo'lsa, `.env` ga `EZVIZ_APP_KEY` va `EZVIZ_APP_SECRET` ni qo'shing.
+
+---
+
+## 4. To'lov va obuna
+
+| Buyruq | Nima qiladi |
+|---|---|
+| `/uzaytir 3 1 200000` | 3-do'kon to'ladi: 1 oy, 200 000 so'm. Obuna uzayadi, egasiga xabar boradi |
+| `/dokonlar` | Barcha do'konlar: muddati, kodi, nechta kamera onlayn |
+| `/statistika` | Umumiy: do'konlar, signallar, 30 kunlik tushum |
+| `/toxtat 3` va `/yoq 3` | Do'konni vaqtincha to'xtatish va qayta yoqish |
+| `/qoida 3 min_shelf_seconds 2.5` | Bitta do'kon uchun qoidani sozlash (yolg'on signal ko'p bo'lsa) |
+
+Avtomatik xabarlar:
+- obuna tugashiga 3 kun qolganda sizga ham, egaga ham eslatma keladi;
+- muddat tugaganda tahlil o'zi to'xtaydi;
+- kamera 10 daqiqa tasvir bermasa, egaga xabar boradi.
+
+---
+
+## 5. Server sig'imi (nechta do'kon ko'taradi)
+
+Har bir kamera tahlili CPU yeydi. Taxminiy hisob, 4 vCPU server uchun:
+
+| Sozlama (`.env`) | Bir kamera uchun | 4 vCPU'da kamera |
+|---|---|---|
+| `ANALYSIS_FPS=5`, `CAMERA_IMGSZ=640` (standart, eng aniq) | ~0.5 yadro | ~8 (2–3 do'kon) |
+| `ANALYSIS_FPS=3`, `CAMERA_IMGSZ=480` | ~0.2 yadro | ~18 (4–5 do'kon) |
+
+Bu raqamlar sinov kompyuterida o'lchangan. Haqiqiy VPS'da `/dokonlar` dagi fps'ni kuzating: fps `ANALYSIS_FPS` dan ancha past bo'lsa, server yetmayapti. Bunday holda kattaroq server oling yoki sozlamani pasaytiring.
+
+---
+
+## 6. Kundalik ishlar
+
+Loglarni ko'rish:
+```bash
+cd ~/camera-ai && docker compose logs -f --tail 100 bot worker
+```
+
+Yangilash (men yangi versiya chiqarganimda):
+```bash
+cd ~/camera-ai && git pull && docker compose up -d --build
+```
+
+Xizmatlar holati:
+```bash
+cd ~/camera-ai && docker compose ps
+```
+
+- Baza zaxirasi har kuni `data/backups/` ga avtomatik saqlanadi, oxirgi 14 kuni turadi.
+- `.env` faylidagi `SECRET_KEY` ni **hech qachon o'zgartirmang va yo'qotmang**: kamera parollari shu kalit bilan shifrlangan. `.env` faylining nusxasini xavfsiz joyda saqlang.
+
+---
+
+## 7. Maxfiylik (do'konlarga aytish uchun)
+
+- To'liq video hech qayerda saqlanmaydi. Server videoni xotirada tahlil qiladi.
+- Faqat shubhali holatning rasmi va 12 soniyalik klipi do'kon egasiga yuboriladi, keyin serverdan o'chiriladi.
+- Yuzni tanib olish ishlatilmaydi.
+- Do'konga **"Videokuzatuv olib boriladi"** yozuvi osilishi kerak.
