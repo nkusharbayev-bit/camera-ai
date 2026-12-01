@@ -98,3 +98,25 @@ def test_tracks_expire_and_gaps_ignored():
     assert a.tracks[1].shelf_seconds == 0.0
     a.update([], 200.0)
     assert 1 not in a.tracks
+
+
+def test_staff_never_alerted():
+    zm = ZoneMap(ZONES.zones + [Zone("kassir", "staff", [(600, 0), (700, 0), (700, 100), (600, 100)])])
+    a = BehaviorAnalyzer(zm, Rules(staff_seconds=5))
+    alerts, t = walk(a, [(650, 6), (50, 5), (450, 3)])
+    assert alerts == [] and a.tracks[1].is_staff
+
+
+def test_return_visit_starts_fresh():
+    a = BehaviorAnalyzer(ZONES)
+    alerts, t = walk(a, [(50, 5), (250, 6), (450, 2)])   # 1st visit: paid
+    assert alerts == []
+    alerts, _ = walk(a, [(450, 1), (50, 5), (450, 2)], t0=t + 30)  # comes back, steals
+    assert len(alerts) == 1
+
+
+def test_short_disappearance_is_same_visit():
+    a = BehaviorAnalyzer(ZONES)
+    alerts, t = walk(a, [(50, 5), (250, 6), (450, 1)])
+    alerts, _ = walk(a, [(450, 2)], t0=t + 3)   # occlusion near the door, not a new visit
+    assert alerts == []

@@ -21,8 +21,8 @@ from .zones import ZoneMap
 
 log = logging.getLogger(__name__)
 
-ZONE_COLORS = {"shelf": (0, 170, 255), "checkout": (0, 200, 0), "exit": (32, 32, 255)}  # BGR, same as web panel
-ZONE_LABELS = {"shelf": "JAVON", "checkout": "KASSA", "exit": "CHIQISH"}
+ZONE_COLORS = {"shelf": (0, 170, 255), "checkout": (0, 200, 0), "exit": (32, 32, 255), "staff": (200, 120, 200)}  # BGR, same as web panel
+ZONE_LABELS = {"shelf": "JAVON", "checkout": "KASSA", "exit": "CHIQISH", "staff": "XODIM"}
 
 
 def draw_overlay(frame: np.ndarray, zone_map: ZoneMap, observations, analyzer: BehaviorAnalyzer) -> np.ndarray:
@@ -38,7 +38,7 @@ def draw_overlay(frame: np.ndarray, zone_map: ZoneMap, observations, analyzer: B
                     ZONE_COLORS[z.kind], 2)
     for ob in observations:
         st = analyzer.tracks.get(ob.key) if ob.key is not None else None
-        color = (0, 0, 255) if st and st.alerted else (0, 165, 255) if st and st.visited_shelf else (255, 255, 255)
+        color = (200, 120, 200) if st and st.is_staff else (0, 0, 255) if st and st.alerted else (0, 165, 255) if st and st.visited_shelf else (255, 255, 255)
         x1, y1, x2, y2 = map(int, ob.person.bbox)
         cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
         label = f"#{ob.key}" if ob.key is not None else "?"
@@ -46,6 +46,8 @@ def draw_overlay(frame: np.ndarray, zone_map: ZoneMap, observations, analyzer: B
             label += f" J:{st.shelf_seconds:.0f}s K:{st.checkout_seconds:.0f}s"
             if st.concealed:
                 label += " !"
+            if st.is_staff:
+                label = f"#{ob.key} xodim"
         cv2.putText(img, label, (x1, max(15, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
     return img
 

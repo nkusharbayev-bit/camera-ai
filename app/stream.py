@@ -20,20 +20,25 @@ def is_live(source: str) -> bool:
 class FileSource:
     """Reads every frame of a video file; timestamps come from the file's FPS."""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, target_fps: float | None = None):
         self.cap = cv2.VideoCapture(path)
         if not self.cap.isOpened():
             raise RuntimeError(f"Videoni ochib bo'lmadi: {path}")
-        self.fps = self.cap.get(cv2.CAP_PROP_FPS) or 25.0
+        self.native_fps = self.cap.get(cv2.CAP_PROP_FPS) or 25.0
+        # analyse every Nth frame (phone videos are often 60 fps; 5-10 fps is enough)
+        self.step = max(1, round(self.native_fps / target_fps)) if target_fps else 1
+        self.fps = self.native_fps / self.step
 
     def frames(self) -> Iterator[tuple[int, float, np.ndarray]]:
-        i = 0
+        raw = out = 0
         while True:
             ok, frame = self.cap.read()
             if not ok:
                 break
-            yield i, i / self.fps, frame
-            i += 1
+            if raw % self.step == 0:
+                yield out, raw / self.native_fps, frame
+                out += 1
+            raw += 1
         self.cap.release()
 
 
@@ -97,4 +102,4 @@ class RtspSource:
 
 
 def open_source(source: str, target_fps: float = 10.0):
-    return RtspSource(source, target_fps) if is_live(source) else FileSource(source)
+    return RtspSource(source, target_fps) if is_live(source) else FileSource(source, target_fps)

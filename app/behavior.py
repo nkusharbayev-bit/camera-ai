@@ -31,6 +31,8 @@ class Rules:
     require_concealment: bool = False    # if True, only alert when concealment was also seen
     track_ttl_seconds: float = 900.0     # forget a person after not being seen on any camera this long
     max_gap_seconds: float = 1.0         # ignore time gaps larger than this when accumulating dwell
+    new_visit_seconds: float = 15.0      # left via the exit and gone this long => next sighting is a new visit
+    staff_seconds: float = 10.0          # this long in a "staff" zone (behind the till) => employee, never alerted
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "Rules":
@@ -46,6 +48,8 @@ class TrackState:
     shelf_seconds: float = 0.0
     checkout_seconds: float = 0.0
     exit_seconds: float = 0.0
+    staff_zone_seconds: float = 0.0
+    is_staff: bool = False
     conceal_seconds: float = 0.0
     concealed: bool = False
     alerted: bool = False
@@ -62,6 +66,15 @@ class TrackState:
         if not self.path or self.path[-1] != kind:
             self.path.append(kind)
 
+    def start_new_visit(self, ts: float) -> None:
+        """Person left the shop and came back: dwell times of the previous visit no longer count."""
+        self.first_seen = ts
+        self.shelf_seconds = self.checkout_seconds = self.exit_seconds = self.conceal_seconds = 0.0
+        self.concealed = self.alerted = False
+        self.path = []
+        self.shelf_evidence = None
+        self.shelf_evidence_ts = -1e9
+
     def merge(self, other: "TrackState") -> None:
         self.first_seen = min(self.first_seen, other.first_seen)
         self.last_seen = max(self.last_seen, other.last_seen)
@@ -70,6 +83,8 @@ class TrackState:
         self.conceal_seconds += other.conceal_seconds
         self.concealed |= other.concealed
         self.alerted |= other.alerted
+        self.staff_zone_seconds += other.staff_zone_seconds
+        self.is_staff |= other.is_staff
         for k in other.path:
             self.note_zone(k)
         for c in other.cameras:
@@ -181,6 +196,8 @@ class BehaviorAnalyzer:
                 if st is None:
                     st = self.tracks[key] = TrackState(key, timestamp, timestamp)
                 dt = timestamp - st.last_seen
+                if dt > r.new_visit_seconds and st.path and st.path[-1] == "exit" and not st.is_staff:
+                    st.start_new_visit(timestamp)
                 if dt < 0 or dt > r.max_gap_seconds:
                     dt = 0.0
                 st.last_seen = max(st.last_seen, timestamp)
@@ -194,6 +211,10 @@ class BehaviorAnalyzer:
                     st.shelf_seconds += dt
                 if "checkout" in kinds:
                     st.checkout_seconds += dt
+                if "staff" in kinds:
+                    st.staff_zone_seconds += dt
+                    if st.staff_zone_seconds >= r.staff_seconds:
+                        st.is_staff = True
                 if "exit" in kinds:
                     st.exit_seconds += dt
                 elif has_exit:  # only a camera that can see the door may reset the exit timer
@@ -225,7 +246,7 @@ class BehaviorAnalyzer:
 
     def _check(self, st: TrackState, ts: float, bbox, in_exit: bool, camera_id: str) -> Optional[Alert]:
         r = self.rules
-        if st.alerted or not in_exit or st.exit_seconds < r.min_exit_seconds:
+        if st.alerted or st.is_staff or not in_exit or st.exit_seconds < r.min_exit_seconds:
             return None
         took_item = st.shelf_seconds >= r.min_shelf_seconds
         paid = st.checkout_seconds >= r.min_checkout_seconds

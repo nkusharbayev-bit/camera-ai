@@ -56,7 +56,7 @@
   <section id="zones" hidden>
     <div class="row">
       <select id="cam"></select>
-      <select id="kind"><option value="shelf">Javon</option><option value="checkout">Kassa</option><option value="exit">Chiqish</option></select>
+      <select id="kind"><option value="shelf">Javon</option><option value="checkout">Kassa</option><option value="exit">Chiqish</option><option value="staff">Xodim (kassir joyi)</option></select>
       <button class="btn" id="finish">Zonani yopish</button>
       <button class="btn" id="undo">Oxirgisini o'chirish</button>
       <button class="btn primary" id="save">Saqlash</button>
@@ -72,8 +72,8 @@
 const $ = (id) => document.getElementById(id);
 const STATUS = { new: "🆕 Yangi", confirmed: "✅ Tasdiqlangan", false_alarm: "❌ Yolg'on signal" };
 const SEV = { high: "Yuqori", medium: "O'rta" };
-const COLORS = { shelf: "#ffaa00", checkout: "#00c800", exit: "#ff2020" };
-const LABELS = { shelf: "Javon", checkout: "Kassa", exit: "Chiqish" };
+const COLORS = { shelf: "#ffaa00", checkout: "#00c800", exit: "#ff2020", staff: "#c878c8" };
+const LABELS = { shelf: "Javon", checkout: "Kassa", exit: "Chiqish", staff: "Xodim" };
 
 function tab(name) {
   $("events").hidden = name !== "events"; $("zones").hidden = name !== "zones";

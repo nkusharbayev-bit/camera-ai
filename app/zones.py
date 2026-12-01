@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ZONE_KINDS = ("shelf", "checkout", "exit")
+ZONE_KINDS = ("shelf", "checkout", "exit", "staff")  # staff = cashier / employee area
 
 
 @dataclass

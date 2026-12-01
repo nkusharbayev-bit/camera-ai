@@ -26,6 +26,7 @@ def main(argv=None) -> None:
     ap.add_argument("--camera", required=True, help="cameras.yaml dagi kamera id")
     ap.add_argument("--source", help="Video fayl yoki RTSP manzil (configdagini almashtiradi)")
     ap.add_argument("--out", help="Annotatsiyalangan videoni shu faylga yozish")
+    ap.add_argument("--fps", type=float, help="Video faylni shuncha kadr/s da tahlil qilish (masalan 10)")
     ap.add_argument("--show", action="store_true", help="Oynada ko'rsatish (GUI kerak)")
     args = ap.parse_args(argv)
 
@@ -45,7 +46,7 @@ def main(argv=None) -> None:
         log.warning("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID berilmagan — signallar faqat logga yoziladi")
         notifier = NullNotifier()
 
-    src = open_source(source, cam.fps)
+    src = open_source(source, args.fps or cam.fps)
     tracker = YoloPoseTracker(cfg.model, conf=cfg.conf, device=cfg.device)
     pipe = CameraPipeline(cam.id, cam.name, tracker, zone_map, cfg.rules, EventStore(cfg.db_path),
                           notifier, cfg.data_dir, src.fps, cfg.clip_pre_seconds, cfg.clip_post_seconds)
