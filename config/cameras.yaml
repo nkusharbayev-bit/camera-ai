@@ -16,6 +16,7 @@ detector:
   model: yolo11n-pose.pt   # GPU bo'lsa yolo11s-pose.pt aniqroq
   device: null             # null = avtomatik, "cpu", "0" (GPU)
   conf: 0.4
+  imgsz: 640              # tahlil o'lchami: kamera oqimi (640x360) uchun 640; vertikal telefon videosi uchun 1280
 
 rules:
   min_shelf_seconds: 3.0      # javon oldida shuncha turgan bo'lsa — narsa olgan bo'lishi mumkin

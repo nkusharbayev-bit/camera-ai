@@ -66,3 +66,28 @@ def test_ezviz_client_flow():
         raise AssertionError("expected error")
     except EzvizError as e:
         assert e.code == "20018"
+
+
+def test_renumbered_track_continues_same_person():
+    from app.behavior import BehaviorAnalyzer
+    from app.detector import Person
+    from app.zones import Zone, ZoneMap
+    zm = ZoneMap([Zone("j", "shelf", [(0, 0), (100, 0), (100, 200), (0, 200)])])
+    a = BehaviorAnalyzer(zm, registry=GlobalRegistry())
+    t = 0.0
+    for _ in range(20):                      # tracker id 1 at the shelf for 2 s
+        a.update([Person(1, (40, 50, 60, 150))], t); t += 0.1
+    t += 0.5                                 # lost for half a second, comes back as id 2 nearby
+    for _ in range(15):
+        a.update([Person(2, (45, 50, 65, 150))], t); t += 0.1
+    assert len(a.tracks) == 1
+    assert list(a.tracks.values())[0].shelf_seconds > 3.0
+
+
+def test_shopper_never_linked_to_staff_identity():
+    reg = GlobalRegistry(min_samples=1)
+    s = _sig(5)
+    staff = reg.resolve("cam", 1, s, 0.0)
+    reg.block(staff)
+    shopper = reg.resolve("cam", 2, s, 10.0)   # same-looking clothes
+    assert shopper != staff

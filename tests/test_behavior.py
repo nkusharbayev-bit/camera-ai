@@ -120,3 +120,25 @@ def test_short_disappearance_is_same_visit():
     alerts, t = walk(a, [(50, 5), (250, 6), (450, 1)])
     alerts, _ = walk(a, [(450, 2)], t0=t + 3)   # occlusion near the door, not a new visit
     assert alerts == []
+
+
+def test_vanish_at_exit_alerts():
+    a = BehaviorAnalyzer(ZONES)
+    alerts, t = walk(a, [(50, 5), (390, 0.5)])       # last seen just before the door
+    assert alerts == []
+    alerts = a.update([], t + 1.0)
+    assert alerts == []                               # too early
+    alerts = a.update([], t + 3.5)
+    assert len(alerts) == 1 and "g'oyib" in alerts[0].reason
+
+
+def test_vanish_mid_store_no_alert():
+    a = BehaviorAnalyzer(ZONES)
+    alerts, t = walk(a, [(50, 5), (150, 0.5)])        # occluded in the middle of the shop
+    assert a.update([], t + 10) == []
+
+
+def test_vanish_after_paying_no_alert():
+    a = BehaviorAnalyzer(ZONES)
+    alerts, t = walk(a, [(50, 5), (250, 6), (390, 0.5)])
+    assert a.update([], t + 10) == []

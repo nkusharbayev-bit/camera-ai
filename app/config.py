@@ -29,6 +29,7 @@ class AppConfig:
     model: str = "yolo11n-pose.pt"
     device: str | None = None
     conf: float = 0.4
+    imgsz: int = 640
     clip_pre_seconds: float = 6.0
     clip_post_seconds: float = 6.0
     telegram_token: str | None = None
@@ -68,6 +69,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         model=det.get("model", "yolo11n-pose.pt"),
         device=det.get("device"),
         conf=float(det.get("conf", 0.4)),
+        imgsz=int(det.get("imgsz", 640)),
         clip_pre_seconds=float(clip.get("pre_seconds", 6)),
         clip_post_seconds=float(clip.get("post_seconds", 6)),
         telegram_token=os.environ.get("TELEGRAM_BOT_TOKEN"),

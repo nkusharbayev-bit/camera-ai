@@ -31,6 +31,9 @@ class Rules:
     require_concealment: bool = False    # if True, only alert when concealment was also seen
     track_ttl_seconds: float = 900.0     # forget a person after not being seen on any camera this long
     max_gap_seconds: float = 1.0         # ignore time gaps larger than this when accumulating dwell
+    alert_on_vanish: bool = True         # unpaid shopper lost from view right at the exit => treat as left
+    vanish_seconds: float = 3.0          # ...if not seen again on any camera for this long
+    near_exit_ratio: float = 0.3         # "at the exit" = within this fraction of body height from the exit zone
     new_visit_seconds: float = 15.0      # left via the exit and gone this long => next sighting is a new visit
     staff_seconds: float = 10.0          # this long in a "staff" zone (behind the till) => employee, never alerted
 
@@ -57,6 +60,9 @@ class TrackState:
     cameras: list[str] = field(default_factory=list)
     shelf_evidence: Optional[tuple[str, bytes]] = None  # (camera name, jpeg) from the shelf moment
     shelf_evidence_ts: float = -1e9
+    last_camera: Optional[str] = None
+    last_bbox: Optional[tuple] = None
+    last_near_exit: bool = False
 
     @property
     def visited_shelf(self) -> bool:
@@ -155,13 +161,45 @@ class BehaviorAnalyzer:
         self.registry = registry
         self.tracks: dict[int, TrackState] = {}
         self.last_observations: dict[str, list[Observation]] = {}
+        # camera -> {local track id: (global key, bbox, last ts, observations)}: re-attach re-numbered tracks
+        self._local_seen: dict[str, dict[int, tuple[int, tuple, float, int]]] = {}
         self._lock = threading.Lock()
 
-    def key_for(self, camera_id: str, track_id: int, frame=None, bbox=None, ts: float = 0.0) -> int:
+    def key_for(self, camera_id: str, track_id: int, frame=None, bbox=None, ts: float = 0.0,
+                active: frozenset = frozenset(), busy_keys: set | None = None) -> int:
         if self.registry is None:
             return track_id
+        seen = self._local_seen.setdefault(camera_id, {})
+        if track_id not in seen and bbox is not None:
+            prev = self._continuation(seen, bbox, ts, active, busy_keys or set())
+            if prev is not None:
+                self.registry.bind(camera_id, track_id, prev, ts)
         sig = appearance_signature(frame, bbox) if frame is not None and bbox is not None else None
-        return self.registry.resolve(camera_id, track_id, sig, ts)
+        key = self.registry.resolve(camera_id, track_id, sig, ts)
+        if bbox is not None:
+            n = seen[track_id][3] + 1 if track_id in seen else 1
+            seen[track_id] = (key, tuple(map(float, bbox)), ts, n)
+        if busy_keys is not None:
+            busy_keys.add(key)
+        return key
+
+    @staticmethod
+    def _continuation(seen: dict, bbox, ts: float, active, busy_keys: set, max_gap: float = 1.5,
+                      min_obs: int = 3) -> Optional[int]:
+        """A brand-new local track that starts right where another track on this camera was just lost
+        is the same person (the tracker re-numbered them). Position beats clothing colour here."""
+        x1, y1, x2, y2 = bbox
+        cx, h = (x1 + x2) / 2.0, max(y2 - y1, 1.0)
+        best, best_d = None, float("inf")
+        for tid, (key, (px1, py1, px2, py2), pts, n) in seen.items():
+            gap = ts - pts
+            # skip: still visible, too old, a flicker track, or that person is visible on another track
+            if tid in active or gap <= 0 or gap > max_gap or n < min_obs or key in busy_keys:
+                continue
+            d = ((cx - (px1 + px2) / 2.0) ** 2 + (y2 - py2) ** 2) ** 0.5
+            if d <= h * (0.5 + 1.0 * gap) and d < best_d:
+                best, best_d = key, d
+        return best
 
     def update(self, persons, timestamp: float, camera_id: str = "cam", zone_map=None, frame=None) -> list[Alert]:
         """persons: objects with .track_id, .bbox (x1,y1,x2,y2), .keypoints (or None)."""
@@ -171,9 +209,16 @@ class BehaviorAnalyzer:
         alerts: list[Alert] = []
         observations: list[Observation] = []
         keyed = []
-        for p in persons:  # appearance matching outside the lock (CPU work)
-            key = None if p.track_id is None else self.key_for(camera_id, p.track_id, frame, p.bbox, timestamp)
+        active = frozenset(p.track_id for p in persons if p.track_id is not None)
+        seen = self._local_seen.setdefault(camera_id, {})
+        busy = {seen[t][0] for t in active if t in seen}  # people already visible on a known track
+        # known tracks first, so new ones cannot steal an identity that is visible this frame
+        for p in sorted(persons, key=lambda q: q.track_id not in seen):
+            key = None if p.track_id is None else self.key_for(camera_id, p.track_id, frame, p.bbox, timestamp,
+                                                               active, busy)
             keyed.append((p, key))
+        for tid in [t for t, v in seen.items() if timestamp - v[2] > 30]:
+            del seen[tid]
 
         with self._lock:
             if self.registry is not None:
@@ -181,7 +226,11 @@ class BehaviorAnalyzer:
                     if old in self.tracks:
                         src = self.tracks.pop(old)
                         if new in self.tracks:
-                            self.tracks[new].merge(src)
+                            tgt = self.tracks[new]
+                            if (src.first_seen - tgt.last_seen > r.new_visit_seconds and tgt.path
+                                    and tgt.path[-1] == "exit" and not tgt.is_staff):
+                                tgt.start_new_visit(src.first_seen)  # earlier visit is over
+                            tgt.merge(src)
                         else:
                             src.track_id = new
                             self.tracks[new] = src
@@ -201,6 +250,9 @@ class BehaviorAnalyzer:
                 if dt < 0 or dt > r.max_gap_seconds:
                     dt = 0.0
                 st.last_seen = max(st.last_seen, timestamp)
+                st.last_camera, st.last_bbox = camera_id, tuple(map(float, p.bbox))
+                body_h = max(y2 - y1, 1.0)
+                st.last_near_exit = has_exit and zm.distance_to("exit", (x1 + x2) / 2.0, y2) <= r.near_exit_ratio * body_h
                 if camera_id not in st.cameras:
                     st.cameras.append(camera_id)
 
@@ -213,8 +265,10 @@ class BehaviorAnalyzer:
                     st.checkout_seconds += dt
                 if "staff" in kinds:
                     st.staff_zone_seconds += dt
-                    if st.staff_zone_seconds >= r.staff_seconds:
+                    if st.staff_zone_seconds >= r.staff_seconds and not st.is_staff:
                         st.is_staff = True
+                        if self.registry is not None:
+                            self.registry.block(key)
                 if "exit" in kinds:
                     st.exit_seconds += dt
                 elif has_exit:  # only a camera that can see the door may reset the exit timer
@@ -229,6 +283,14 @@ class BehaviorAnalyzer:
                 if alert:
                     alerts.append(alert)
 
+            if r.alert_on_vanish:
+                seen_now = {k for _, k in keyed if k is not None}
+                for st in self.tracks.values():
+                    if (st.track_id not in seen_now and st.last_camera == camera_id and st.last_near_exit
+                            and timestamp - st.last_seen >= r.vanish_seconds):
+                        alert = self._check(st, timestamp, st.last_bbox, True, camera_id, vanished=True)
+                        if alert:
+                            alerts.append(alert)
             self.last_observations[camera_id] = observations
             self._expire(timestamp)
         return alerts
@@ -244,9 +306,10 @@ class BehaviorAnalyzer:
                 st.shelf_evidence = (camera_name, jpeg)
                 st.shelf_evidence_ts = ts
 
-    def _check(self, st: TrackState, ts: float, bbox, in_exit: bool, camera_id: str) -> Optional[Alert]:
+    def _check(self, st: TrackState, ts: float, bbox, in_exit: bool, camera_id: str,
+               vanished: bool = False) -> Optional[Alert]:
         r = self.rules
-        if st.alerted or st.is_staff or not in_exit or st.exit_seconds < r.min_exit_seconds:
+        if st.alerted or st.is_staff or not in_exit or (not vanished and st.exit_seconds < r.min_exit_seconds):
             return None
         took_item = st.shelf_seconds >= r.min_shelf_seconds
         paid = st.checkout_seconds >= r.min_checkout_seconds
@@ -261,6 +324,8 @@ class BehaviorAnalyzer:
         else:
             severity = "medium"
             reason = "Javon oldida turdi va kassadan o'tmay chiqishga yo'naldi"
+        if vanished:
+            reason += " (eshik yonida ko'zdan g'oyib bo'ldi)"
         return Alert(st.track_id, ts, severity, reason, round(st.shelf_seconds, 1),
                      round(st.checkout_seconds, 1), st.concealed, tuple(map(float, bbox)),
                      camera_id, list(st.cameras), st.shelf_evidence)

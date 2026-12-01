@@ -36,6 +36,18 @@ class Zone:
             j = i
         return inside
 
+    def distance(self, x: float, y: float) -> float:
+        """0 inside the polygon, otherwise distance in pixels to its nearest edge."""
+        if self.contains(x, y):
+            return 0.0
+        best = float("inf")
+        pts = self.points
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
+            dx, dy = x2 - x1, y2 - y1
+            t = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy or 1.0)))
+            best = min(best, ((x - x1 - t * dx) ** 2 + (y - y1 - t * dy) ** 2) ** 0.5)
+        return best
+
     def to_dict(self) -> dict:
         return {"name": self.name, "kind": self.kind, "points": [list(p) for p in self.points]}
 
@@ -46,6 +58,9 @@ class ZoneMap:
 
     def kinds_at(self, x: float, y: float) -> set[str]:
         return {z.kind for z in self.zones if z.contains(x, y)}
+
+    def distance_to(self, kind: str, x: float, y: float) -> float:
+        return min((z.distance(x, y) for z in self.zones if z.kind == kind), default=float("inf"))
 
     def to_dict(self) -> dict:
         return {"zones": [z.to_dict() for z in self.zones]}

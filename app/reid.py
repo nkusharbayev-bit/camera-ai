@@ -68,6 +68,7 @@ class GlobalRegistry:
         self._local: dict[tuple[str, int], dict] = {}  # -> {"gid", "sig", "n", "final"}
         self._next = 1
         self._merges: list[tuple[int, int]] = []  # (provisional gid, matched earlier gid)
+        self._blocked: set[int] = set()  # identities that new tracks must never be matched to (staff)
         self._lock = threading.Lock()
 
     def resolve(self, camera_id: str, track_id: int, signature: Optional[np.ndarray], ts: float) -> int:
@@ -100,6 +101,33 @@ class GlobalRegistry:
             self._expire(ts)
             return loc["gid"]
 
+    def bind(self, camera_id: str, track_id: int, gid: int, ts: float) -> bool:
+        """Force a new local track onto an existing identity (e.g. the tracker re-numbered the same
+        person after a brief loss). Returns False if the track is already final or gid is unknown."""
+        key = (camera_id, track_id)
+        with self._lock:
+            if gid not in self._ids or gid in self._blocked:
+                return False
+            loc = self._local.get(key)
+            if loc is None:
+                loc = self._local[key] = {"gid": None, "sig": None, "n": 0, "final": False}
+            if loc["final"]:
+                return False
+            if loc["gid"] is not None and loc["gid"] != gid:
+                self._merges.append((loc["gid"], gid))
+                self._release(key, loc["gid"])
+            loc["gid"], loc["final"] = gid, True
+            ident = self._ids[gid]
+            ident.last_seen = max(ident.last_seen, ts)
+            ident.cameras[camera_id] = (track_id, ts)
+            return True
+
+    def block(self, gid: int) -> None:
+        """Never link other tracks to this identity (used for employees: a shopper must not inherit
+        an employee's 'never alert' status because their clothes look alike)."""
+        with self._lock:
+            self._blocked.add(gid)
+
     def pop_merges(self) -> list[tuple[int, int]]:
         with self._lock:
             m, self._merges = self._merges, []
@@ -125,7 +153,8 @@ class GlobalRegistry:
         best, best_sim = None, self.match_threshold
         own_gid = self._local[(camera_id, track_id)]["gid"]
         for gid, ident in self._ids.items():
-            if gid == own_gid or ident.signature is None or ts - ident.last_seen > self.window_seconds:
+            if (gid == own_gid or gid in self._blocked or ident.signature is None
+                    or ts - ident.last_seen > self.window_seconds):
                 continue
             # the same person cannot be two different live tracks on the same camera
             other = ident.cameras.get(camera_id)
