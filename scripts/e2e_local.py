@@ -120,12 +120,27 @@ def main():
         print(f"   {time.time() - t0:.0f} s. Bot javobi:\n   " + summary[0]["body"]["text"].replace("\n", "\n   "))
         n_photo = len([c for c in calls("sendPhoto", OWNER) if "Shubhali holat" in (c["body"].get("caption") or "")])
         n_video = len(calls("sendVideo", OWNER))
-        print(f"   Telegram'ga: {n_photo} ta signal rasmi, {n_video} ta video")
+        ai_view = [c for c in calls("sendVideo", OWNER) if "AI ko'rinishi" in (c["body"].get("caption") or "")]
+        print(f"   Telegram'ga: {n_photo} ta signal rasmi, {n_video} ta video (AI ko'rinishi: {len(ai_view)})")
+        ok &= len(ai_view) == 1
+        rerun_btn = "qayta tahlil" in json.dumps(summary[0]["body"].get("reply_markup") or {}, ensure_ascii=False)
+        print(f"   Qayta tahlil tugmasi: {'✅' if rerun_btn else '❌'}")
+        ok &= rerun_btn
+
+        print("5b) Zonalar o'zgartirilib qayta tahlil (videoni qayta yuklamasdan)")
+        n_before = len([c for c in calls("sendMessage", OWNER) if "Tahlil tugadi" in c["body"]["text"]])
+        r = httpx.put(f"{WEB}/api/test/{tid}/zones", headers=h, json=zones)
+        assert r.status_code == 200, r.text
+        wait_for(lambda: len([c for c in calls("sendMessage", OWNER) if "Tahlil tugadi" in c["body"]["text"]]) > n_before,
+                 900, "qayta tahlil natijasi")
+        second = [c for c in calls("sendMessage", OWNER) if "Tahlil tugadi" in c["body"]["text"]][-1]["body"]["text"]
+        print("   " + second.splitlines()[0])
         if args.expect is not None and n_photo != args.expect:
             ok = False
             print(f"   ❌ {args.expect} ta kutilgan edi")
-        leftover = list((data / "media").rglob("*.mp4")) + list((data / "media" / "snapshots").glob("*.jpg"))
-        print(f"   Serverda qolgan media fayllar: {len(leftover)} (0 bo'lishi kerak)")
+        leftover = [p for p in (data / "media").rglob("*.mp4") if p.name != f"test_{tid}.mp4"]
+        leftover += list((data / "media" / "snapshots").glob("*.jpg"))
+        print(f"   Serverda qolgan media fayllar (sinov videosidan tashqari): {len(leftover)} (0 bo'lishi kerak)")
         ok &= not leftover
 
         if args.live:

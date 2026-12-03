@@ -272,3 +272,39 @@ def test_supervisor_runs_only_paid_stores_with_zones(env):
     old = sup.procs[st["id"]][0]
     sup.tick()                                                     # zones changed -> restarted
     assert not old.is_alive() and sup.procs[st["id"]][0].is_alive()
+
+
+def test_expire_tests_deletes_old_videos(env, tmp_path):
+    from server.worker import TEST_KEEP_SECONDS, expire_tests
+    s, db, bot, fake = env
+    v_old, v_new = tmp_path / "old.mp4", tmp_path / "new.mp4"
+    v_old.write_bytes(b"x")
+    v_new.write_bytes(b"x")
+    old = db.add_test(OWNER, str(v_old))
+    new = db.add_test(OWNER, str(v_new))
+    db.ex("UPDATE tests SET created_at=?, status='done' WHERE id=?", time.time() - TEST_KEEP_SECONDS - 10, old)
+    assert expire_tests(db) == 1
+    assert not v_old.exists() and v_new.exists()
+    assert db.test(old)["status"] == "expired"
+    client = TestClient(create_app(s, db, bot.tg))
+    zones = {"zones": [{"name": "J", "kind": "shelf", "points": [[0, 0], [5, 0], [5, 5]]},
+                       {"name": "C", "kind": "exit", "points": [[6, 6], [9, 6], [9, 9]]}]}
+    r = client.put(f"/api/test/{old}/zones", headers={"X-Init-Data": _init_data(OWNER)}, json=zones)
+    assert r.status_code == 410
+
+
+def test_summary_explains_missing_alerts():
+    from app.behavior import BehaviorAnalyzer, Rules, TrackState
+    from server.worker import summarize
+    a = BehaviorAnalyzer(rules=Rules())
+    _, lines = summarize(a, 0)
+    assert "odam topmadi" in lines[-1]
+    a.tracks[1] = TrackState(1, 0, 10, path=["exit"])
+    _, lines = summarize(a, 0)
+    assert "JAVON zonasiga kirmadi" in lines[-1]
+    a.tracks[1] = TrackState(1, 0, 10, shelf_seconds=5, path=["shelf"])
+    stats, lines = summarize(a, 0)
+    assert "CHIQISH" in lines[-1] and stats["shelf_long"] == 1
+    a.tracks[2] = TrackState(2, 0, 10, is_staff=True)
+    stats, _ = summarize(a, 1)
+    assert stats["people"] == 1 and stats["staff"] == 1

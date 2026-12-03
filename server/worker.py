@@ -110,16 +110,57 @@ def run_store(store_id: int) -> None:
 
 
 # ---------------------------------------------------------------- test videos
+TEST_KEEP_SECONDS = 24 * 3600   # uploaded test videos are kept 24 h so zones can be redrawn and re-run
+
+
+def summarize(analyzer: BehaviorAnalyzer, n_events: int) -> tuple[dict, list[str]]:
+    """Human-readable explanation of what the AI saw in a test video (and why there may be no alert)."""
+    r = analyzer.rules
+    people = [s for s in analyzer.tracks.values() if not s.is_staff]
+    stats = {
+        "people": len(people),
+        "staff": sum(1 for s in analyzer.tracks.values() if s.is_staff),
+        "shelf_any": sum(1 for s in people if s.visited_shelf),
+        "shelf_long": sum(1 for s in people if s.shelf_seconds >= r.min_shelf_seconds),
+        "paid": sum(1 for s in people if s.checkout_seconds >= r.min_checkout_seconds),
+        "exit": sum(1 for s in people if "exit" in s.path),
+        "events": n_events,
+    }
+    lines = [f"👥 Kuzatilgan odamlar: {stats['people']}" + (f" (+{stats['staff']} xodim)" if stats["staff"] else ""),
+             f"   javon zonasiga kirgan: {stats['shelf_any']} (≥{r.min_shelf_seconds:g} s turgan: {stats['shelf_long']})",
+             f"   kassada to'xtagan (≥{r.min_checkout_seconds:g} s): {stats['paid']}",
+             f"   chiqish zonasiga yetgan: {stats['exit']}"]
+    if n_events == 0:
+        if stats["people"] == 0:
+            hint = "AI videoda odam topmadi — video juda qorong'i yoki odamlar juda kichik bo'lishi mumkin."
+        elif stats["shelf_any"] == 0:
+            hint = "Hech kim JAVON zonasiga kirmadi — zonani javonning o'ziga emas, odam oyog'i turadigan polga chizing."
+        elif stats["shelf_long"] == 0:
+            hint = f"Javon oldida hech kim {r.min_shelf_seconds:g} s dan ko'p turmadi."
+        elif stats["exit"] == 0:
+            hint = "Hech kim CHIQISH zonasiga yetmadi — zonani eshik oldidagi polga, kengroq chizing."
+        else:
+            hint = "Javonga borganlar kassada to'xtagan yoki chiqishga bormagan."
+        lines.append("💡 " + hint)
+    return stats, lines
+
+
 def run_test(test_id: int) -> None:
     logging.basicConfig(level=logging.INFO, format=f"%(asctime)s test{test_id} %(levelname)s %(message)s")
     from app.onnx_detector import OnnxPoseTracker
+
+    from .alerts import to_h264
 
     settings = load_settings()
     db = Database(settings.db_path)
     tg = Telegram(settings.bot_token, settings.telegram_api)
     t = db.test(test_id)
     chat = t["chat_id"]
+    view_path = media_dir(settings) / "tests" / f"test_{test_id}_ai.mp4"
     try:
+        if not Path(t["video_path"]).exists():
+            raise RuntimeError("video muddati o'tgan, qaytadan yuboring")
+        db.ex("DELETE FROM events WHERE test_id=?", test_id)   # re-run with new zones
         src = FileSource(t["video_path"], 10)
         cap = cv2.VideoCapture(t["video_path"])
         w, h = cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
@@ -128,23 +169,39 @@ def run_test(test_id: int) -> None:
         tracker = OnnxPoseTracker(str(settings.model_path), conf=0.3, imgsz=imgsz, threads=os.cpu_count() or 2,
                                   fps=src.fps)
         sender = AlertSender(tg, lambda: [chat], "Sinov videosi", settings.keep_media)
+        analyzer = BehaviorAnalyzer(rules=Rules(), registry=GlobalRegistry())
         pipe = CameraPipeline(f"test{test_id}", "Sinov videosi", tracker,
                               ZoneMap.from_dict(json.loads(t["zones_json"])), Rules(), StoreEvents(db, 0, test_id),
-                              sender, media_dir(settings), src.fps, 6, 4,
-                              analyzer=BehaviorAnalyzer(rules=Rules(), registry=GlobalRegistry()))
+                              sender, media_dir(settings), src.fps, 6, 4, analyzer=analyzer)
+        scale = min(1.0, 960 / max(w, h, 1))
+        size = (int(w * scale) // 2 * 2, int(h * scale) // 2 * 2)
+        view_path.parent.mkdir(parents=True, exist_ok=True)
+        writer = cv2.VideoWriter(str(view_path), cv2.VideoWriter_fourcc(*"mp4v"), src.fps, size)
         for i, ts, frame in src.frames():
-            pipe.process(i, ts, frame)
+            out = pipe.process(i, ts, frame)
+            writer.write(cv2.resize(out, size) if scale < 1 else out)
+        writer.release()
         pipe.finish()
         sender.wait(300)
         events = db.q("SELECT * FROM events WHERE test_id=? ORDER BY id", test_id)
-        lines = [f"✅ Tahlil tugadi. Shubhali holatlar: {len(events)}"]
+        stats, explain = summarize(analyzer, len(events))
+        lines = [f"✅ Tahlil tugadi ({int(w)}×{int(h)}). Shubhali holatlar: {len(events)}"]
         for e in events:
             lines.append(f"• #{e['id']} — {e['video_ts']:.0f}-soniya: javonda {e['shelf_seconds']} s, "
                          f"kassada {e['checkout_seconds']} s")
-        if not events:
-            lines.append("Kassadan o'tmay chiqqan odam topilmadi.")
-        tg.send_message(chat, "\n".join(lines))
-        db.ex("UPDATE tests SET status='done', result_json=? WHERE id=?", json.dumps({"events": len(events)}), test_id)
+        lines += [""] + explain
+        try:
+            tg.send_video(chat, to_h264(str(view_path)), "🤖 AI ko'rinishi: zonalar, odamlar va ularning vaqti "
+                                                         "(J — javonda, K — kassada, soniya)")
+        except Exception as e:  # noqa: BLE001 — the summary below matters more
+            log.warning("AI ko'rinishi videosi yuborilmadi: %s", e)
+        markup = None
+        if settings.public_url.startswith("https://"):
+            markup = {"inline_keyboard": [[{"text": "✏️ Zonalarni tuzatib qayta tahlil",
+                                            "web_app": {"url": f"{settings.public_url}/app?t=test&id={test_id}"}}]]}
+            lines.append("\nVideo 24 soat saqlanadi — zonalarni o'zgartirib qayta tekshirishingiz mumkin.")
+        tg.send_message(chat, "\n".join(lines), markup)
+        db.ex("UPDATE tests SET status='done', result_json=? WHERE id=?", json.dumps(stats), test_id)
     except Exception as e:  # noqa: BLE001
         log.exception("Sinov xatosi")
         db.ex("UPDATE tests SET status='failed', result_json=? WHERE id=?", json.dumps({"error": str(e)}), test_id)
@@ -153,8 +210,18 @@ def run_test(test_id: int) -> None:
         except Exception:  # noqa: BLE001
             pass
     finally:
-        if not settings.keep_media:
-            _remove(t["video_path"])
+        _remove(str(view_path), str(view_path.with_suffix(".h264.mp4")))
+
+
+def expire_tests(db: Database, now: float | None = None) -> int:
+    """Deletes uploaded test videos older than TEST_KEEP_SECONDS (privacy)."""
+    now = now or time.time()
+    old = db.q("SELECT id, video_path FROM tests WHERE status IN ('waiting_zones','done','failed') AND created_at<?",
+               now - TEST_KEEP_SECONDS)
+    for t in old:
+        _remove(t["video_path"])
+        db.ex("UPDATE tests SET status='expired' WHERE id=?", t["id"])
+    return len(old)
 
 
 # ---------------------------------------------------------------- supervisor
@@ -194,6 +261,7 @@ class Supervisor:
                 p.start()
                 self.procs[sid] = (p, sig)
                 log.info("Do'kon %s jarayoni ishga tushdi", sid)
+        expire_tests(self.db)
         if self.test_proc is None or not self.test_proc.is_alive():
             t = self.db.next_queued_test()
             if t:

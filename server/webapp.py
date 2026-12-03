@@ -116,6 +116,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, tg:
         else:
             if "shelf" not in kinds or "exit" not in kinds:
                 raise HTTPException(400, "Sinov uchun kamida JAVON va CHIQISH zonasi kerak")
+            if t.get("status") == "expired":
+                raise HTTPException(410, "Video 24 soatdan keyin o'chirilgan. Videoni botga qayta yuboring.")
             if t.get("status") not in ("waiting_zones", "done", "failed"):
                 raise HTTPException(409, "Tahlil allaqachon ketmoqda")
             db.ex("UPDATE tests SET zones_json=?, status='queued' WHERE id=?", json.dumps(data), tid)
