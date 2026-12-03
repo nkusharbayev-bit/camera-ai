@@ -15,7 +15,7 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-SEVERITY_LABEL = {"high": "🔴 YUQORI", "medium": "🟠 O'RTA"}
+SEVERITY_LABEL = {"high": "🔴 YUQORI", "medium": "🟠 O'RTA", "low": "🟡 PAST (tekshiring)"}
 
 
 def review_keyboard(event_id: int) -> dict:

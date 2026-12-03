@@ -434,7 +434,15 @@ class Bot:
                              ", ".join(Rules.__dataclass_fields__))
         rules = self.db.rules(int(parts[0]))
         val = parts[2].lower()
-        rules[parts[1]] = val in ("true", "1", "ha") if val in ("true", "false", "1", "0", "ha", "yoq") else float(val)
+        if isinstance(getattr(Rules(), parts[1]), bool):
+            if val not in ("1", "0", "true", "false", "ha", "yoq"):
+                return self.send(chat, "Qiymat: 1 (yoqish) yoki 0 (o'chirish)")
+            rules[parts[1]] = val in ("1", "true", "ha")
+        else:
+            try:
+                rules[parts[1]] = float(val)
+            except ValueError:
+                return self.send(chat, "Qiymat raqam bo'lishi kerak")
         self.db.ex("UPDATE stores SET rules_json=? WHERE id=?", json.dumps(rules), int(parts[0]))
         self.send(chat, f"✅ #{parts[0]}: {parts[1]} = {rules[parts[1]]} (tahlil qayta ishga tushadi)")
 

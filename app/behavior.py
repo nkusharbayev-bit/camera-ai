@@ -36,6 +36,9 @@ class Rules:
     near_exit_ratio: float = 0.3         # "at the exit" = within this fraction of body height from the exit zone
     new_visit_seconds: float = 15.0      # left via the exit and gone this long => next sighting is a new visit
     staff_seconds: float = 10.0          # this long in a "staff" zone (behind the till) => employee, never alerted
+    queue_aware: bool = True             # in the checkout zone only the person closest to the cashier is "paying"
+    conceal_window_seconds: float = 3.0  # concealment counts only at the shelf or this long after leaving it
+    alert_concealed_even_if_paid: bool = False  # paid, but hid something at the shelf -> low-severity alert
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "Rules":
@@ -52,6 +55,7 @@ class TrackState:
     checkout_seconds: float = 0.0
     exit_seconds: float = 0.0
     staff_zone_seconds: float = 0.0
+    last_shelf_ts: float = -1e9
     is_staff: bool = False
     conceal_seconds: float = 0.0
     concealed: bool = False
@@ -77,6 +81,7 @@ class TrackState:
         self.first_seen = ts
         self.shelf_seconds = self.checkout_seconds = self.exit_seconds = self.conceal_seconds = 0.0
         self.concealed = self.alerted = False
+        self.last_shelf_ts = -1e9
         self.path = []
         self.shelf_evidence = None
         self.shelf_evidence_ts = -1e9
@@ -235,9 +240,22 @@ class BehaviorAnalyzer:
                             src.track_id = new
                             self.tracks[new] = src
 
+            located = []
             for p, key in keyed:
                 x1, y1, x2, y2 = p.bbox
-                kinds = zm.kinds_at((x1 + x2) / 2.0, y2)  # floor position = bottom-centre of the box
+                located.append((p, key, zm.kinds_at((x1 + x2) / 2.0, y2)))  # floor = bottom-centre of the box
+            # Queue: when several shoppers stand in the checkout zone, only the one closest to the cashier
+            # (staff zone) is being served; time spent further back in the queue is not "paying".
+            front = None
+            if r.queue_aware and any(z.kind == "staff" for z in zm.zones):
+                at_till = [(zm.distance_to("staff", (p.bbox[0] + p.bbox[2]) / 2.0, p.bbox[3]), key)
+                           for p, key, kinds in located if key is not None and "checkout" in kinds
+                           and not (self.tracks.get(key) and self.tracks[key].is_staff)]
+                if at_till:
+                    front = min(at_till)[1]
+
+            for p, key, kinds in located:
+                x1, y1, x2, y2 = p.bbox
                 observations.append(Observation(p, key, kinds))
                 if key is None:
                     continue
@@ -261,7 +279,8 @@ class BehaviorAnalyzer:
                         st.note_zone(kind)
                 if "shelf" in kinds:
                     st.shelf_seconds += dt
-                if "checkout" in kinds:
+                    st.last_shelf_ts = timestamp
+                if "checkout" in kinds and (front is None or key == front):
                     st.checkout_seconds += dt
                 if "staff" in kinds:
                     st.staff_zone_seconds += dt
@@ -274,7 +293,9 @@ class BehaviorAnalyzer:
                 elif has_exit:  # only a camera that can see the door may reset the exit timer
                     st.exit_seconds = 0.0
 
-                if st.visited_shelf and "checkout" not in kinds and hand_at_hip(getattr(p, "keypoints", None), p.bbox):
+                near_shelf = "shelf" in kinds or timestamp - st.last_shelf_ts <= r.conceal_window_seconds
+                if (st.visited_shelf and near_shelf and "checkout" not in kinds
+                        and hand_at_hip(getattr(p, "keypoints", None), p.bbox)):
                     st.conceal_seconds += dt
                     if st.conceal_seconds >= r.conceal_seconds:
                         st.concealed = True
@@ -313,12 +334,23 @@ class BehaviorAnalyzer:
             return None
         took_item = st.shelf_seconds >= r.min_shelf_seconds
         paid = st.checkout_seconds >= r.min_checkout_seconds
-        if not took_item or paid:
+        if not took_item:
             return None
+        if paid:
+            if not (r.alert_concealed_even_if_paid and st.concealed):
+                return None
+            st.alerted = True
+            return Alert(st.track_id, ts, "low", "To'lagan, lekin javon oldida narsani cho'ntak/sumkaga "
+                         "yashirgandek harakat qilgan — videoni tekshiring", round(st.shelf_seconds, 1),
+                         round(st.checkout_seconds, 1), True, tuple(map(float, bbox)), camera_id, list(st.cameras),
+                         st.shelf_evidence)
         if r.require_concealment and not st.concealed:
             return None
         st.alerted = True
-        if st.concealed:
+        if "checkout" in st.path:
+            severity = "high" if st.concealed else "medium"
+            reason = "Javondan narsa olib kassaga keldi, lekin to'lamasdan chiqib ketdi"
+        elif st.concealed:
             severity = "high"
             reason = "Javondan narsa oldi, yashirgandek harakat qildi va kassadan o'tmay chiqdi"
         else:

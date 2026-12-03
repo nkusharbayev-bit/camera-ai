@@ -142,3 +142,52 @@ def test_vanish_after_paying_no_alert():
     a = BehaviorAnalyzer(ZONES)
     alerts, t = walk(a, [(50, 5), (250, 6), (390, 0.5)])
     assert a.update([], t + 10) == []
+
+
+# ---- queue at the till and partial payment ----------------------------------------------------
+QZONES = ZoneMap(ZONES.zones + [Zone("kassir", "staff", [(310, 0), (340, 0), (340, 100), (310, 100)])])
+
+
+def test_queue_back_person_leaves_without_paying():
+    a = BehaviorAnalyzer(QZONES)
+    t = 0.0
+    for _ in range(50):                                   # both pick items at the shelf
+        a.update([at(40, 1), at(60, 2)], t)
+        t += 0.1
+    for _ in range(60):                                   # 6 s in the till zone: #1 at the counter, #2 queuing behind
+        a.update([at(290, 1), at(210, 2)], t)
+        t += 0.1
+    assert a.tracks[1].checkout_seconds > 5 and a.tracks[2].checkout_seconds == 0
+    alerts = []
+    for _ in range(20):                                   # #2 gives up and walks out; #1 has paid and leaves too
+        alerts += a.update([at(450, 1), at(460, 2)], t)
+        t += 0.1
+    assert [x.track_id for x in alerts] == [2]
+    assert "kassaga keldi" in alerts[0].reason
+
+
+def test_queue_rule_off_without_staff_zone():
+    a = BehaviorAnalyzer(ZONES)                           # no staff zone -> everyone in the till zone counts
+    t = 0.0
+    for _ in range(60):
+        a.update([at(290, 1), at(210, 2)], t)
+        t += 0.1
+    assert a.tracks[1].checkout_seconds > 5 and a.tracks[2].checkout_seconds > 5
+
+
+def test_partial_payment_alert_only_when_enabled():
+    for enabled, expected in ((False, 0), (True, 1)):
+        a = BehaviorAnalyzer(QZONES, Rules(alert_concealed_even_if_paid=enabled))
+        alerts, t = walk(a, [(50, 5)], kp=_kp(True))      # hides something at the shelf
+        more, _ = walk(a, [(290, 6), (450, 2)], t0=t)     # then pays and leaves
+        alerts += more
+        assert len(alerts) == expected
+        if expected:
+            assert alerts[0].severity == "low" and "To'lagan" in alerts[0].reason
+
+
+def test_pocket_far_from_shelf_is_not_concealment():
+    a = BehaviorAnalyzer(QZONES)
+    _, t = walk(a, [(50, 5), (150, 4)], kp=_kp(False))
+    walk(a, [(370, 2)], t0=t, kp=_kp(True))               # reaches for a wallet long after leaving the shelf
+    assert not a.tracks[1].concealed

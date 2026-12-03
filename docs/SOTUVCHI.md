@@ -82,6 +82,17 @@ Server kameraga internet orqali ulanadi. Buning uchun do'kon routerida **port oc
 | `/toxtat 3` va `/yoq 3` | Do'konni vaqtincha to'xtatish va qayta yoqish |
 | `/qoida 3 min_shelf_seconds 2.5` | Bitta do'kon uchun qoidani sozlash (yolg'on signal ko'p bo'lsa) |
 
+Muhim qoidalar (`/qoida ID kalit qiymat`):
+
+| Kalit | Standart | Ma'nosi |
+|---|---|---|
+| `min_shelf_seconds` | 3 | Javon oldida shuncha soniya turgan odam "narsa olgan bo'lishi mumkin" deb hisoblanadi |
+| `min_checkout_seconds` | 4 | Kassa oldida shuncha soniya turgan odam "to'lagan" deb hisoblanadi |
+| `queue_aware` | 1 | Kassa zonasida bir nechta odam bo'lsa, faqat kassirga eng yaqini to'layotgan hisoblanadi. Navbatda turib chiqib ketgan odamga signal chiqadi. **XODIM zonasi chizilgan bo'lishi shart** |
+| `alert_concealed_even_if_paid` | 0 | Qisman to'lash: javon oldida narsani yashirgandek harakat qilib, keyin to'lagan odamga 🟡 signal. ⚠️ Hozircha ishonchsiz: sinov videosida to'lagan 3 xaridorning uchalasiga ham signal chiqdi. Faqat sinov uchun yoqing |
+
+**Cheklov:** faqat videodan nechta mahsulot olinganini va nechtasi to'langanini aniq bilib bo'lmaydi. Buning to'liq yechimi kassa dasturi bilan integratsiya (chek chiqdimi, chekda nechta mahsulot bor), u keyingi bosqichda qilinadi.
+
 Avtomatik xabarlar:
 - obuna tugashiga 3 kun qolganda sizga ham, egaga ham eslatma keladi;
 - muddat tugaganda tahlil o'zi to'xtaydi;
