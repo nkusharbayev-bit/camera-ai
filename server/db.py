@@ -237,6 +237,34 @@ class Database:
             return dict(r)
 
 
+REQUIRED_ZONES = {"shelf": "Javon", "checkout": "Kassa", "staff": "Xodim", "exit": "Chiqish"}
+
+
+def store_zone_summary(cameras: list[dict]) -> dict[str, list[str]]:
+    """Which zone kinds exist in the store, and on which cameras: {"shelf": ["Kamera 1", ...], ...}.
+    A store with several cameras only needs each zone kind on *some* camera, not on every one."""
+    out: dict[str, list[str]] = {k: [] for k in REQUIRED_ZONES}
+    for c in cameras:
+        try:
+            zones = json.loads(c.get("zones_json") or "{}").get("zones", [])
+        except ValueError:
+            zones = []
+        for k in {z.get("kind") for z in zones}:
+            if k in out and c["name"] not in out[k]:
+                out[k].append(c["name"])
+    return out
+
+
+def missing_zone_hint(summary: dict[str, list[str]]) -> str | None:
+    missing = [REQUIRED_ZONES[k] for k, cams in summary.items() if not cams]
+    if not missing:
+        return None
+    tips = {"Javon": "javon oldidagi polga", "Kassa": "kassa oldida xaridor turadigan joyga",
+            "Xodim": "kassir o'tiradigan joyga (navbat qoidasi uchun)", "Chiqish": "eshik oldidagi polga"}
+    return "Do'konda hali yo'q: " + ", ".join(f"{m} ({tips[m]})" for m in missing) + \
+           ". Bu zonani uni ko'radigan kamerada chizing."
+
+
 class _Tx:
     def __init__(self, conn: sqlite3.Connection):
         self.c = conn

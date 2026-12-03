@@ -41,6 +41,7 @@
 <div id="wrap"><canvas id="cv" width="1280" height="720"></canvas></div>
 <div class="row"><button id="undo">↶ Nuqta</button><button id="close" class="main">Zonani yopish</button></div>
 <div id="err"></div>
+<div id="store" class="hint" style="padding: 0 12px"></div>
 <ul id="list"></ul>
 
 <script>
@@ -95,6 +96,7 @@ function draw() {
   });
 }
 function updateMain() {
+  renderStore();
   if (zones.length) { tg.MainButton.setText("Saqlash"); tg.MainButton.show(); } else tg.MainButton.hide();
 }
 cv.addEventListener("pointerdown", (ev) => {
@@ -110,12 +112,17 @@ $("close").onclick = () => {
   zones.push({ name: KINDS[kind].label + (n > 1 ? " " + n : ""), kind, points: current });
   current = []; draw(); updateMain();
 };
-tg.MainButton.onClick(() => {
-  const kinds = new Set(zones.map(z => z.kind));
-  if (!kinds.has("exit")) {
-    tg.showConfirm("CHIQISH zonasi yo'q. Bu kamerada signal chiqmaydi. Baribir saqlansinmi?", ok => ok && save());
-  } else save();
-});
+tg.MainButton.onClick(() => save());
+let STORE = null;   // zones that the store's other cameras already have
+function renderStore() {
+  if (!STORE) { $("store").textContent = ""; return; }
+  const mine = new Set(zones.map(z => z.kind));
+  $("store").innerHTML = "Do'kon bo'yicha (hamma kameralar): " + Object.entries(STORE.labels).map(([k, label]) => {
+    const here = mine.has(k), other = (STORE.other_cameras[k] || []);
+    const mark = here || other.length ? "✅" : "❗";
+    return `${mark} ${label}` + (!here && other.length ? ` <span class="hint">(${other.join(", ")})</span>` : "");
+  }).join(" · ") + "<br><span class='hint'>Har bir kamerada faqat shu kamerada ko'rinadigan zonalarni chizing.</span>";
+}
 async function save() {
   tg.MainButton.showProgress();
   const r = await fetch(`/api/${KIND}/${ID}/zones`, { method: "PUT", headers: { ...H, "Content-Type": "application/json" },
@@ -133,6 +140,7 @@ async function save() {
     const d = await r.json();
     $("title").textContent = "Zonalar — " + d.name;
     zones = d.zones || [];
+    STORE = d.store;
     if (d.has_frame) {
       const b = await (await fetch(`/api/${KIND}/${ID}/frame`, { headers: H })).blob();
       img.onload = () => { cv.width = img.naturalWidth; cv.height = img.naturalHeight; draw(); };

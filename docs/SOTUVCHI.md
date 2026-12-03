@@ -60,6 +60,22 @@ Telegram'da botga `/admin` yozing. Buyruqlar ro'yxati chiqsa, hammasi ishlayapti
 
 Birinchi do'konlarni **o'zingiz** ulang, chunki kamera tarmog'i sozlamalari (pastda) ko'pincha yordam talab qiladi.
 
+### Bir nechta kamerali do'kon: zonalar qanday chiziladi
+Har bir kamera botda alohida qo'shiladi. Har bir kamerada **faqat shu kamerada ko'rinadigan** zonalar chiziladi. Tizim ularni do'kon bo'yicha birlashtiradi va odamni kameradan kameraga kiyim rangi orqali kuzatadi.
+
+| Kamera | Nimani ko'radi | Nima chiziladi |
+|---|---|---|
+| 1 | 1-qator javonlar | JAVON |
+| 2 | 2-qator javonlar | JAVON |
+| 3 | Kassa | KASSA + XODIM (kassir) |
+| 4 | Eshik | CHIQISH |
+| 5 | Ombor / umumiy | hech narsa (tahlil qilinmaydi, server tejaladi) |
+
+Qoidalar:
+- Do'kon bo'yicha kamida bitta JAVON, KASSA, XODIM va CHIQISH bo'lishi kerak. Zona oynasining pastida va botdagi **📊 Holat** bo'limida nima yetishmayotgani ko'rinadi.
+- Bir kamera javonni ham, eshikni ham ko'rsa, ikkalasi shu kamerada chiziladi.
+- Bir xil kiyingan odamlar kameralar orasida adashtirilishi mumkin. Shuning uchun signalda javon va eshik rasmlari birga keladi.
+
 ### Kameraga internetdan ulanish (eng ko'p uchraydigan qiyinchilik)
 Server kameraga internet orqali ulanadi. Buning uchun do'kon routerida **port ochilishi** kerak:
 - Routerda: **Port Forwarding** → tashqi port (masalan `8554`) → registrator IP manzili, port `554`.

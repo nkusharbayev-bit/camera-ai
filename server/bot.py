@@ -13,7 +13,7 @@ from pathlib import Path
 import cv2
 
 from .crypto import Vault
-from .db import DAY, Database
+from .db import DAY, REQUIRED_ZONES, Database, missing_zone_hint, store_zone_summary
 from .settings import Settings, load_settings
 from .sources import BRANDS, build_rtsp_url, grab_frame, mask_url
 from .telegram import Telegram, TelegramError
@@ -149,9 +149,18 @@ class Bot:
             st = self.db.stats(s["id"], time.time() - 30 * DAY)
             out.append(self.store_line(s) + f"\n   30 kunda signal: {st.get('total', 0)} "
                        f"(tasdiq {st.get('confirmed', 0)}, yolg'on {st.get('false_alarm', 0)})")
-            for c in self.db.cameras(s["id"]):
-                out.append(f"   📷 {c['name']}: {'zonalar ✅' if has_zones(c) else 'zonalar ❗ chizilmagan'}, "
+            cams = self.db.cameras(s["id"])
+            for c in cams:
+                out.append(f"   📷 {c['name']}: {'zonalar ✅' if has_zones(c) else 'zonalar yo‘q (tahlil qilinmaydi)'}, "
                            f"oxirgi kadr {ago(c['last_frame_at'])}" + (f", xato: {c['last_error']}" if c['last_error'] else ""))
+            if cams:
+                summary = store_zone_summary(cams)
+                out.append("   Zonalar: " + " · ".join(
+                    f"{'✅' if v else '❗'} {REQUIRED_ZONES[k]}" + (f" ({', '.join(v)})" if v else "")
+                    for k, v in summary.items()))
+                hint = missing_zone_hint(summary)
+                if hint:
+                    out.append("   💡 " + hint)
         self.send(chat, "\n".join(out))
 
     def cmd_cameras(self, chat):

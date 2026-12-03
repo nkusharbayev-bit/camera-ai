@@ -20,7 +20,7 @@ from pydantic import BaseModel
 
 from app.zones import ZONE_KINDS, Zone, ZoneMap
 
-from .db import Database
+from .db import REQUIRED_ZONES, Database, missing_zone_hint, store_zone_summary
 from .settings import Settings, load_settings
 from .telegram import Telegram, TelegramError
 from .worker import media_dir
@@ -70,6 +70,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, tg:
             cam = db.camera(tid)
             if cam and (db.is_owner(uid, cam["store_id"]) or s.is_admin(uid)):
                 return {"kind": kind, "id": tid, "name": cam["name"], "zones_json": cam["zones_json"],
+                        "store_id": cam["store_id"],
                         "frame": media_dir(s) / "frames" / f"{tid}.jpg"}
         elif kind == "test":
             t = db.test(tid)
@@ -89,8 +90,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None, tg:
     @app.get("/api/{kind}/{tid}")
     def info(kind: str, tid: int, x_init_data: str | None = Header(None)):
         t = target(kind, tid, user_id(x_init_data))
-        return {"name": t["name"], "zones": json.loads(t["zones_json"] or "{}").get("zones", []),
-                "has_frame": Path(t["frame"]).exists()}
+        out = {"name": t["name"], "zones": json.loads(t["zones_json"] or "{}").get("zones", []),
+               "has_frame": Path(t["frame"]).exists(), "store": None}
+        if kind == "camera":   # zones on the store's OTHER cameras count too
+            others = [c for c in db.cameras(t["store_id"]) if c["id"] != tid]
+            out["store"] = {"labels": REQUIRED_ZONES, "other_cameras": store_zone_summary(others)}
+        return out
 
     @app.get("/api/{kind}/{tid}/frame")
     def frame(kind: str, tid: int, x_init_data: str | None = Header(None)):
@@ -108,11 +113,14 @@ def create_app(settings: Settings | None = None, db: Database | None = None, tg:
         except ValueError as e:
             raise HTTPException(400, f"{e}. Turlar: {ZONE_KINDS}")
         kinds = {z.kind for z in zm.zones}
-        missing = [k for k in ("exit",) if k not in kinds]
         data = zm.to_dict()
+        warning = None
         if kind == "camera":
             db.set_zones(tid, data)
             note = "Zonalar saqlandi. Tahlil 10–20 soniyada yangilanadi."
+            warning = missing_zone_hint(store_zone_summary(db.cameras(t["store_id"])))
+            if warning:
+                note += "\n\n⚠️ " + warning
         else:
             if "shelf" not in kinds or "exit" not in kinds:
                 raise HTTPException(400, "Sinov uchun kamida JAVON va CHIQISH zonasi kerak")
@@ -122,12 +130,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None, tg:
                 raise HTTPException(409, "Tahlil allaqachon ketmoqda")
             db.ex("UPDATE tests SET zones_json=?, status='queued' WHERE id=?", json.dumps(data), tid)
             note = "Zonalar saqlandi, tahlil navbatga qo'yildi. Natija shu chatga keladi."
-            missing = []
         try:
             tg.send_message(uid, "✅ " + note)
         except TelegramError:
             pass
-        return {"ok": True, "note": note, "warning": "CHIQISH zonasi yo'q — bu kamerada signal bo'lmaydi"
-                if missing else None}
+        return {"ok": True, "note": note, "warning": warning}
 
     return app

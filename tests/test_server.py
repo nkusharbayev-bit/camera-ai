@@ -308,3 +308,30 @@ def test_summary_explains_missing_alerts():
     a.tracks[2] = TrackState(2, 0, 10, is_staff=True)
     stats, _ = summarize(a, 1)
     assert stats["people"] == 1 and stats["staff"] == 1
+
+
+def test_store_zone_summary_across_cameras(env):
+    s, db, bot, fake = env
+    st = db.create_store("D", 3)
+    db.add_owner(st["id"], OWNER)
+    z = lambda kind: {"zones": [{"name": kind, "kind": kind, "points": [[0, 0], [5, 0], [5, 5]]}]}  # noqa: E731
+    shelf_cam = db.add_camera(st["id"], "Javon kamera", "rtsp", "x")
+    door_cam = db.add_camera(st["id"], "Eshik kamera", "rtsp", "x")
+    till_cam = db.add_camera(st["id"], "Kassa kamera", "rtsp", "x")
+    db.set_zones(shelf_cam, z("shelf"))
+    client = TestClient(create_app(s, db, bot.tg))
+    h = {"X-Init-Data": _init_data(OWNER)}
+
+    # door camera only has an exit zone - that's fine, other cameras cover the rest
+    info = client.get(f"/api/camera/{door_cam}", headers=h).json()
+    assert info["store"]["other_cameras"]["shelf"] == ["Javon kamera"]
+    r = client.put(f"/api/camera/{door_cam}/zones", headers=h, json=z("exit")).json()
+    assert "Kassa" in r["warning"] and "Chiqish" not in r["warning"] and "Javon (" not in r["warning"]
+
+    till = {"zones": z("checkout")["zones"] + z("staff")["zones"]}
+    r = client.put(f"/api/camera/{till_cam}/zones", headers=h, json=till).json()
+    assert r["warning"] is None                                    # store now complete
+
+    bot.handle(msg(OWNER, "/holat"))
+    text = fake.texts(OWNER)[-1]
+    assert "✅ Javon (Javon kamera)" in text and "✅ Chiqish (Eshik kamera)" in text and "💡" not in text
