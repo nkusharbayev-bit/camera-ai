@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Camera AI — o'quv videosi</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #0f1720; }
+  #app { width: 540px; height: 960px; transform: scale(2); transform-origin: 0 0; overflow: hidden;
+               font: 15px/1.38 "DejaVu Sans", "Noto Color Emoji", sans-serif; }
+  #chap { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #0f1720; color: #fff; }
+  #chapn { background: #ffb020; color: #111; font-weight: 700; border-radius: 8px; padding: 2px 9px; font-size: 15px; }
+  #chapt { font-weight: 700; font-size: 17px; }
+  #cap { height: 132px; padding: 10px 16px; background: #fff7d6; color: #1b1b1b; font-size: 17.5px; line-height: 1.38;
+         display: flex; align-items: center; border-bottom: 3px solid #ffb020; transition: opacity .25s; }
+  #screen { position: relative; height: 784px; overflow: hidden; background: #fff; }
+  .view { position: absolute; inset: 0; display: none; flex-direction: column; }
+  .view.on { display: flex; }
+
+  /* chat */
+  .tghead { height: 54px; flex: 0 0 54px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+            background: #517da2; color: #fff; }
+  .ava { width: 38px; height: 38px; border-radius: 50%; background: #2fa84f; display: grid; place-items: center; font-size: 20px; }
+  .tghead b { display: block; font-size: 16px; } .tghead small { opacity: .85; font-size: 13px; }
+  #msgs { flex: 1; overflow-y: auto; padding: 10px 10px 6px; background: #dfe7d6;
+          background-image: radial-gradient(#cfd9c4 1px, transparent 1px); background-size: 16px 16px; scrollbar-width: none; }
+  #msgs::-webkit-scrollbar { display: none; }
+  .m { max-width: 86%; margin: 6px 0; padding: 7px 10px; border-radius: 12px; white-space: pre-wrap; word-wrap: break-word;
+       box-shadow: 0 1px 1px rgba(0,0,0,.12); animation: pop .25s ease-out; font-size: 14.5px; }
+  .m.bot { background: #fff; border-bottom-left-radius: 4px; }
+  .m.me { background: #e1ffc7; margin-left: auto; border-bottom-right-radius: 4px; }
+  .m img, .m video { display: block; width: 100%; border-radius: 8px; margin: -2px 0 6px; }
+  .m.media { padding: 4px 4px 7px; } .m.media .t { padding: 0 6px; }
+  .ikb { max-width: 86%; display: grid; gap: 4px; margin: -2px 0 8px; animation: pop .25s ease-out; }
+  .ikb .r { display: flex; gap: 4px; }
+  .ikb button, .kbd button { flex: 1; border: 0; border-radius: 9px; padding: 9px 6px; font: inherit; font-size: 14px;
+                             background: rgba(80, 110, 80, .55); color: #fff; }
+  .hl { outline: 3px solid #ff3b30; outline-offset: 2px; border-radius: 6px; }
+  .kbd { flex: 0 0 auto; display: none; gap: 5px; padding: 6px; background: #eef1f4; flex-direction: column; }
+  .kbd.on { display: flex; } .kbd .r { display: flex; gap: 5px; }
+  .kbd button { background: #fff; color: #222; box-shadow: 0 1px 1px rgba(0,0,0,.15); padding: 11px 6px; }
+  .inp { flex: 0 0 52px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: #fff; border-top: 1px solid #ddd; }
+  .inp div { flex: 1; color: #222; font-size: 15px; min-height: 20px; }
+  .inp div:empty::before { content: "Xabar"; color: #999; }
+  .inp span { color: #517da2; font-size: 22px; }
+  button.pressed { filter: brightness(.8); transform: scale(.97); }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  /* mini app */
+  .wahead { height: 48px; flex: 0 0 48px; display: flex; align-items: center; gap: 12px; padding: 0 14px; background: #fff;
+            border-bottom: 1px solid #e3e3e3; } .wahead b { font-size: 16px; }
+  #frame { flex: 1; border: 0; width: 100%; }
+
+  /* browser */
+  .url { height: 50px; flex: 0 0 50px; display: flex; align-items: center; padding: 0 10px; background: #f1f3f4; border-bottom: 1px solid #ddd; }
+  .url div { flex: 1; background: #fff; border-radius: 20px; padding: 7px 14px; color: #333; font-size: 14px; }
+  #page { flex: 1; overflow: hidden; padding: 18px; color: #222; font-size: 15px; background: #fff; }
+  .sample { background: #fff0f0; color: #b00; font-size: 12.5px; padding: 4px 8px; border-radius: 6px; display: inline-block; margin-bottom: 12px; }
+  .rt { border: 1px solid #ccd; border-radius: 8px; overflow: hidden; }
+  .rt h3 { margin: 0; padding: 10px 12px; background: #2b4c7e; color: #fff; font-size: 16px; }
+  .rt .row { display: flex; justify-content: space-between; padding: 10px 12px; border-top: 1px solid #eee; }
+  .rt .row b { font-family: "DejaVu Sans Mono"; }
+  .field { padding: 8px 12px; border-top: 1px solid #eee; } .field label { display: block; font-size: 13px; color: #666; }
+  .field div { border: 1px solid #bbb; border-radius: 5px; padding: 6px 8px; min-height: 32px; font-family: "DejaVu Sans Mono"; }
+  .rtbtn { margin: 12px; padding: 10px; text-align: center; background: #2b4c7e; color: #fff; border-radius: 6px; }
+
+  /* cards */
+  #card { background: linear-gradient(160deg, #13233a, #0f1720); color: #fff; padding: 34px 28px; justify-content: center; }
+  #card h1 { font-size: 30px; margin: 0 0 8px; } #card h2 { font-size: 18px; font-weight: 400; opacity: .8; margin: 0 0 22px; }
+  #card ul { margin: 0; padding: 0; list-style: none; }
+  #card li { font-size: 19px; margin: 0 0 14px; padding: 12px 14px; background: rgba(255,255,255,.07); border-radius: 12px;
+             animation: pop .35s ease-out both; }
+  #card.small li { font-size: 15.5px; padding: 8px 12px; margin-bottom: 7px; }
+
+  #tap { position: fixed; width: 92px; height: 92px; margin: -46px 0 0 -46px; border-radius: 50%; pointer-events: none;
+         background: rgba(255, 176, 32, .45); border: 6px solid #ffb020; opacity: 0; z-index: 99; transition: left .45s, top .45s; }
+  #tap.on { animation: tap .6s ease-out; }
+  @keyframes tap { 0% { opacity: 0; transform: scale(1.6); } 30% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(.8); } }
+</style>
+</head>
+<body>
+<div id="app">
+<div id="chap"><span id="chapn">▶</span><span id="chapt">Camera AI</span></div>
+<div id="cap"></div>
+<div id="screen">
+  <div class="view" id="chat">
+    <div class="tghead"><div class="ava">🛡</div><div><b id="ctitle">Camera AI</b><small id="csub">bot</small></div></div>
+    <div id="msgs"></div>
+    <div class="kbd" id="kbd"></div>
+    <div class="inp"><span>📎</span><div id="inp"></div><span>➤</span></div>
+  </div>
+  <div class="view" id="web">
+    <div class="wahead"><span>✕</span><b>Camera AI — Zonalar</b></div>
+    <iframe id="frame"></iframe>
+  </div>
+  <div class="view" id="browser">
+    <div class="url"><div id="urltext"></div></div>
+    <div id="page"></div>
+  </div>
+  <div class="view" id="card"></div>
+</div>
+</div>
+<div id="tap"></div>
+<script src="scenes.js"></script>
+</body>
+</html>
