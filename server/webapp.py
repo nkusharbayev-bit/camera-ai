@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qsl
 
+import cv2
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
@@ -53,8 +54,15 @@ class ZonesIn(BaseModel):
     zones: list[ZoneIn]
 
 
-def create_app(settings: Settings | None = None, db: Database | None = None, tg: Telegram | None = None) -> FastAPI:
+def _anthropic(api_key: str):
+    import anthropic
+    return anthropic.Anthropic(api_key=api_key, timeout=120)
+
+
+def create_app(settings: Settings | None = None, db: Database | None = None, tg: Telegram | None = None,
+               ai_client=None) -> FastAPI:
     s = settings or load_settings()
+    ai_calls: dict[tuple, list[float]] = {}     # (kind, id) -> call times, for the hourly limit
     db = db or Database(s.db_path)
     tg = tg or Telegram(s.bot_token, s.telegram_api)
     app = FastAPI(title="Camera AI", docs_url=None, redoc_url=None)
@@ -91,11 +99,31 @@ def create_app(settings: Settings | None = None, db: Database | None = None, tg:
     def info(kind: str, tid: int, x_init_data: str | None = Header(None)):
         t = target(kind, tid, user_id(x_init_data))
         out = {"name": t["name"], "zones": json.loads(t["zones_json"] or "{}").get("zones", []),
-               "has_frame": Path(t["frame"]).exists(), "store": None}
+               "has_frame": Path(t["frame"]).exists(), "store": None, "ai": bool(s.anthropic_api_key)}
         if kind == "camera":   # zones on the store's OTHER cameras count too
             others = [c for c in db.cameras(t["store_id"]) if c["id"] != tid]
             out["store"] = {"labels": REQUIRED_ZONES, "other_cameras": store_zone_summary(others)}
         return out
+
+    @app.post("/api/{kind}/{tid}/ai-zones")
+    def ai_zones(kind: str, tid: int, x_init_data: str | None = Header(None)):
+        """Zones proposed by AI for this frame. Not saved: the owner confirms them in the Mini App."""
+        from .ai_zones import AIZonesError, suggest_zones
+        t = target(kind, tid, user_id(x_init_data))
+        if not s.anthropic_api_key:
+            raise HTTPException(503, "AI zonalar yoqilmagan")
+        recent = [x for x in ai_calls.get((kind, tid), []) if time.time() - x < 3600]
+        if len(recent) >= s.ai_zones_per_hour:
+            raise HTTPException(429, "Bu kamera uchun AI bir soatda ko'pi bilan "
+                                     f"{s.ai_zones_per_hour} marta chizadi. Keyinroq urinib ko'ring.")
+        frame = cv2.imread(str(t["frame"])) if Path(t["frame"]).exists() else None
+        if frame is None:
+            raise HTTPException(404, "Kadr yo'q")
+        ai_calls[(kind, tid)] = recent + [time.time()]
+        try:
+            return suggest_zones(frame, ai_client or _anthropic(s.anthropic_api_key))
+        except AIZonesError as e:
+            raise HTTPException(502, str(e))
 
     @app.get("/api/{kind}/{tid}/frame")
     def frame(kind: str, tid: int, x_init_data: str | None = Header(None)):

@@ -60,6 +60,15 @@ Telegram'da botga `/admin` yozing. Buyruqlar ro'yxati chiqsa, hammasi ishlayapti
 
 Birinchi do'konlarni **o'zingiz** ulang, chunki kamera tarmog'i sozlamalari (pastda) ko'pincha yordam talab qiladi.
 
+### Zonalarni AI chizadi ("🪄 AI chizsin")
+Zona oynasining tepasidagi **🪄 AI chizsin** tugmasi bosilsa, Claude (Anthropic) kamera rasmiga qarab javon, kassa, kassir va eshik zonalarini o'zi chizadi. Egasi tekshiradi va **Saqlash**ni bosadi; xato zonani ✕ bilan o'chirib, qo'lda chizadi. AI zonalarni o'zi saqlamaydi.
+- Yoqish uchun serverdagi `.env` ga `ANTHROPIC_API_KEY` yoziladi (pastdagi buyruq). Kalit bo'lmasa, tugma ko'rinmaydi.
+- Narxi: bir kamera uchun bir marta, taxminan bir necha sent. Bitta kamera uchun soatiga ko'pi bilan 5 marta (`AI_ZONES_PER_HOUR`).
+- Kalitni qo'yish (kalit ekranda ko'rinmaydi):
+  ```bash
+  cd ~/camera-ai && read -rsp "Kalit: " K && echo "ANTHROPIC_API_KEY=$K" >> .env && unset K && docker compose up -d --force-recreate web
+  ```
+
 ### Bir nechta kamerali do'kon: zonalar qanday chiziladi
 Har bir kamera botda alohida qo'shiladi. Har bir kamerada **faqat shu kamerada ko'rinadigan** zonalar chiziladi. Tizim ularni do'kon bo'yicha birlashtiradi va odamni kameradan kameraga kiyim rangi orqali kuzatadi.
 

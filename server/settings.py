@@ -30,6 +30,8 @@ class Settings:
     ezviz_app_key: str = ""
     ezviz_app_secret: str = ""
     ezviz_base: str = "https://open.ezvizlife.com"
+    anthropic_api_key: str = ""           # enables "🪄 AI chizsin" (zones drawn by Claude) in the Mini App
+    ai_zones_per_hour: int = 5            # per camera / test video, to keep API spend bounded
     poll_timeout: int = 30
 
     @property
@@ -61,5 +63,7 @@ def load_settings() -> Settings:
         ezviz_app_key=e("EZVIZ_APP_KEY", ""),
         ezviz_app_secret=e("EZVIZ_APP_SECRET", ""),
         ezviz_base=e("EZVIZ_BASE", "https://open.ezvizlife.com"),
+        anthropic_api_key=e("ANTHROPIC_API_KEY", ""),
+        ai_zones_per_hour=int(e("AI_ZONES_PER_HOUR", "5")),
         poll_timeout=int(e("POLL_TIMEOUT", "30")),
     )

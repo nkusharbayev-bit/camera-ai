@@ -37,6 +37,8 @@
   <div class="hint" id="help">Zona turini tanlang, kadr ustida burchaklarni bosing, so'ng «Zonani yopish».
     Zona odamning <b>oyog'i</b> turadigan pol qismini qamrab olsin.</div>
 </header>
+<div class="row" id="airow" hidden><button id="ai" class="main">🪄 AI chizsin</button></div>
+<div class="hint" id="ainote" style="padding: 0 12px"></div>
 <div class="kinds" id="kinds"></div>
 <div id="wrap"><canvas id="cv" width="1280" height="720"></canvas></div>
 <div class="row"><button id="undo">↶ Nuqta</button><button id="close" class="main">Zonani yopish</button></div>
@@ -106,6 +108,21 @@ cv.addEventListener("pointerdown", (ev) => {
   draw();
 });
 $("undo").onclick = () => { current.pop(); draw(); };
+$("ai").onclick = async () => {
+  const b = $("ai"); b.disabled = true; b.textContent = "⏳ AI rasmni o'rganmoqda (20–40 s)...";
+  $("err").textContent = ""; $("ainote").textContent = "";
+  try {
+    const r = await fetch(`/api/${KIND}/${ID}/ai-zones`, { method: "POST", headers: H });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.status);
+    zones = d.zones; current = []; draw(); updateMain();
+    const missing = (d.not_visible || []).map(k => KINDS[k].label).join(", ");
+    $("ainote").textContent = (d.zones.length ? "AI chizdi — tekshirib, «Saqlash» ni bosing yoki keraksiz zonani ✕ bilan o'chiring. " : "AI zona topmadi. ")
+      + (missing ? `Bu kamerada ko'rinmadi: ${missing}. ` : "") + (d.note || "");
+    tg.HapticFeedback && tg.HapticFeedback.notificationOccurred("success");
+  } catch (e) { $("err").textContent = "AI chiza olmadi: " + e.message; }
+  b.disabled = false; b.textContent = "🪄 AI chizsin";
+};
 $("close").onclick = () => {
   if (current.length < 3) { tg.showAlert("Kamida 3 ta nuqta qo'ying"); return; }
   const n = zones.filter(z => z.kind === kind).length + 1;
@@ -141,6 +158,7 @@ async function save() {
     $("title").textContent = "Zonalar — " + d.name;
     zones = d.zones || [];
     STORE = d.store;
+    $("airow").hidden = !(d.ai && d.has_frame);
     if (d.has_frame) {
       const b = await (await fetch(`/api/${KIND}/${ID}/frame`, { headers: H })).blob();
       img.onload = () => { cv.width = img.naturalWidth; cv.height = img.naturalHeight; draw(); };
