@@ -3,6 +3,9 @@ and reports CPU-seconds per second of video, cameras per core and $ per camera p
 It also prints the alerts, so a cheaper setting that loses accuracy is visible at once.
 
     python scripts/bench_cost.py --video cam.mp4 --zones zones.json --imgsz 480 --fps 4 --gate --model models/pose_int8.onnx
+
+On the server (uses the last test video sent to the bot, with the zones drawn for it):
+    docker compose exec worker python scripts/bench_cost.py --latest-test
 """
 from __future__ import annotations
 
@@ -51,16 +54,37 @@ def run(video: str, zones: str, model: str, imgsz: int, fps: float, gate: bool) 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--video", required=True)
-    ap.add_argument("--zones", required=True)
+    ap.add_argument("--video")
+    ap.add_argument("--zones")
+    ap.add_argument("--latest-test", action="store_true",
+                    help="use the newest test video sent to the bot (server); implies --gate and the INT8 model")
     ap.add_argument("--model", default="models/pose.onnx")
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--fps", type=float, default=5)
     ap.add_argument("--gate", action="store_true")
     ap.add_argument("--core-usd", type=float, default=3.3, help="price of one vCPU per month, $")
     a = ap.parse_args()
+    if a.latest_test:
+        from server.db import Database
+        from server.settings import load_settings
+        s = load_settings()
+        t = next((t for t in Database(s.db_path).q("SELECT * FROM tests WHERE zones_json IS NOT NULL ORDER BY id DESC")
+                  if t["video_path"] and Path(t["video_path"]).exists()), None)
+        if not t:
+            raise SystemExit("Sinov videosi topilmadi. Botga video yuboring, zonalarni chizing va 24 soat ichida qayta urining.")
+        zf = Path(tempfile.mkdtemp()) / "zones.json"
+        zf.write_text(t["zones_json"])
+        a.video, a.zones, a.gate = t["video_path"], str(zf), True
+        if a.model == "models/pose.onnx":
+            a.model = str(s.model_path)
+        print(f"Sinov #{t['id']} videosi o'lchanmoqda (1–3 daqiqa)...", flush=True)
+    if not (a.video and a.zones):
+        raise SystemExit("--video va --zones yoki --latest-test kerak")
     r = run(a.video, a.zones, a.model, a.imgsz, a.fps, a.gate)
     per_core = 1 / r["cpu_per_s"]
+    if a.latest_test:
+        print(f"\nNATIJA: bitta kamera {r['cpu_per_s']:.2f} yadro yeydi (shu videoda), 1 yadroga ~{per_core:.1f} kamera sig'adi."
+              f"\nShu natijani rasmga olib yuboring.\n")
     print(json.dumps({"model": Path(a.model).name, "imgsz": a.imgsz, "fps": a.fps, "gate": a.gate,
                       "cpu_cores_per_camera": round(r["cpu_per_s"], 3), "cameras_per_core": round(per_core, 1),
                       "usd_per_camera_month": round(a.core_usd * r["cpu_per_s"], 2),
