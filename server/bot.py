@@ -99,6 +99,10 @@ class Bot:
             return self.send(chat, "Noma'lum buyruq. /yordam")
         if chat in self.state and "step" in self.state[chat]:
             return self.wizard_input(chat, text)
+        if self.s.is_admin(chat) and "new_store" in self.state.get(chat, {}):
+            if text.isdigit() and 1 <= int(text) <= 3650:
+                return self._create_store(chat, self.state[chat]["new_store"], int(text))
+            return self.send(chat, "Kunlar sonini raqam bilan yozing (1–3650) yoki tugmani bosing.")
         if text == BTN_CAMERAS:
             return self.cmd_cameras(chat)
         if text == BTN_ADD:
@@ -312,6 +316,12 @@ class Bot:
         try:
             if action in ("confirm", "false"):
                 answer = self.cb_review(chat, int(arg), action, cq)
+            elif action == "newstore":
+                pending = self.state.get(chat, {}).get("new_store")
+                if not self.s.is_admin(chat) or not pending:
+                    answer = "Qaytadan /yangi yozing"
+                else:
+                    self._create_store(chat, pending, int(arg))
             elif action == "brand":
                 if chat not in self.state:
                     store = self.owner_store(chat)
@@ -386,12 +396,32 @@ class Bot:
                         "/dokonlar — ro'yxat · /statistika — umumiy\n"
                         "/qoida ID kalit qiymat — do'kon qoidasini o'zgartirish (masalan min_shelf_seconds 2.5)")
 
+    PERIODS = [(3, "3 kun (sinov)"), (7, "7 kun"), (30, "1 oy"), (90, "3 oy"), (180, "6 oy"), (365, "12 oy")]
+
     def adm_new(self, chat, arg):
-        if not arg:
-            return self.send(chat, "Foydalanish: /yangi Do'kon nomi")
-        s = self.db.create_store(arg, self.s.trial_days)
+        name, _, days = arg.partition("|")
+        name, days = name.strip(), days.strip()
+        if not name:
+            return self.send(chat, "Foydalanish: /yangi Do'kon nomi\n(yoki darhol muddat bilan: /yangi Do'kon nomi | 30)")
+        if days:
+            if not days.isdigit() or not 1 <= int(days) <= 3650:
+                return self.send(chat, "Muddat kunlarda, 1 dan 3650 gacha raqam bo'lishi kerak. Masalan: /yangi Baraka | 30")
+            return self._create_store(chat, name, int(days))
+        self.state[chat] = {"new_store": name}
+        kb = [[{"text": label, "callback_data": f"newstore:{d}"} for d, label in self.PERIODS[i:i + 3]]
+              for i in (0, 3)]
+        self.send(chat, f"«{name}» uchun muddatni tanlang yoki kunlar sonini yozing (masalan 45):",
+                  {"inline_keyboard": kb})
+
+    def _create_store(self, chat, name: str, days: int):
+        self.state.pop(chat, None)
+        s = self.db.create_store(name, days)
+        if days >= 30:   # a paid period given at creation is recorded as a payment
+            self.db.ex("INSERT INTO payments (store_id, months, note, by_chat, created_at) VALUES (?,?,?,?,?)",
+                       s["id"], round(days / 30, 2), "yaratishda", chat, time.time())
+        kind = "Sinov muddati" if days < 30 else "Obuna"
         self.send(chat, f"✅ Do'kon #{s['id']} «{s['name']}» yaratildi.\n"
-                        f"Sinov muddati: {fmt_date(s['paid_until'])} gacha.\n\n"
+                        f"{kind}: {days} kun, {fmt_date(s['paid_until'])} gacha.\n\n"
                         f"Do'kon egasiga yuboring:\n1) Botni oching\n2) Kodni yuboring: {s['code']}")
 
     def adm_extend(self, chat, arg):

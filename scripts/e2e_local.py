@@ -87,7 +87,7 @@ def main():
     try:
         wait_for(lambda: httpx.get(f"{WEB}/healthz").status_code == 200 if _up(WEB) else False, 30, "web server")
         print("1) Admin do'kon yaratadi")
-        push(msg(ADMIN, "/yangi Sinov do'koni"))
+        push(msg(ADMIN, "/yangi Sinov do'koni | 3"))
         text = wait_for(lambda: [c for c in calls("sendMessage", ADMIN) if "yaratildi" in c["body"]["text"]], 20,
                         "do'kon yaratildi")[0]["body"]["text"]
         code = text.strip().split()[-1]

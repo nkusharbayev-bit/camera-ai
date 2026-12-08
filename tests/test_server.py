@@ -63,7 +63,7 @@ def msg(chat, text, **extra):
 
 def test_admin_creates_store_owner_joins_and_pays(env):
     s, db, bot, fake = env
-    bot.handle(msg(ADMIN, "/yangi Baraka market"))
+    bot.handle(msg(ADMIN, "/yangi Baraka market | 3"))
     store = db.stores()[0]
     assert store["code"] in fake.texts(ADMIN)[-1] and db.is_active(store)
 
@@ -335,3 +335,25 @@ def test_store_zone_summary_across_cameras(env):
     bot.handle(msg(OWNER, "/holat"))
     text = fake.texts(OWNER)[-1]
     assert "✅ Javon (Javon kamera)" in text and "✅ Chiqish (Eshik kamera)" in text and "💡" not in text
+
+
+def test_new_store_asks_for_period(env):
+    s, db, bot, fake = env
+    bot.handle(msg(ADMIN, "/yangi Baraka market"))
+    assert db.stores() == [] and "muddatni tanlang" in fake.texts(ADMIN)[-1]
+    bot.handle({"callback_query": {"id": "c", "data": "newstore:90", "from": {"id": ADMIN},
+                                   "message": {"message_id": 3, "chat": {"id": ADMIN}}}})
+    st = db.stores()[0]
+    assert st["name"] == "Baraka market"
+    assert st["paid_until"] == pytest.approx(time.time() + 90 * DAY, abs=10)
+    assert db.one("SELECT months FROM payments WHERE store_id=?", st["id"])["months"] == 3
+
+    bot.handle(msg(ADMIN, "/yangi Ikkinchi"))
+    bot.handle(msg(ADMIN, "45"))                                   # typed number of days
+    st2 = db.stores()[1]
+    assert st2["paid_until"] == pytest.approx(time.time() + 45 * DAY, abs=10)
+
+    bot.handle(msg(ADMIN, "/yangi Uchinchi | 7"))                  # one-line form
+    st3 = db.stores()[2]
+    assert st3["paid_until"] == pytest.approx(time.time() + 7 * DAY, abs=10)
+    assert db.one("SELECT COUNT(*) n FROM payments WHERE store_id=?", st3["id"])["n"] == 0   # trial is not a payment
