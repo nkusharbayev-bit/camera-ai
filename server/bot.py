@@ -192,7 +192,8 @@ class Bot:
         if not store:
             return self.send(chat, "Avval do'kon kodini yuboring.")
         self.state[chat] = {"store_id": store["id"]}
-        kb = [[{"text": "Hikvision", "callback_data": "brand:hikvision"},
+        kb = [[{"text": "🔍 Avtomatik — har qanday marka (tavsiya)", "callback_data": "brand:auto"}],
+              [{"text": "Hikvision", "callback_data": "brand:hikvision"},
                {"text": "Dahua", "callback_data": "brand:dahua"}],
               [{"text": "RTSP manzil (boshqa)", "callback_data": "brand:url"}],
               [{"text": "EZVIZ / Hik-Connect bulut", "callback_data": "brand:ezviz"}]]
@@ -212,6 +213,11 @@ class Bot:
                   ("name", "Kameraga nom bering:")],
     }
     WIZARD["dahua"] = WIZARD["hikvision"]
+    WIZARD["auto"] = [
+        ("host", "Registrator (yoki kamera) manzili: tashqi IP yoki DDNS (masalan 85.12.34.56 yoki myshop.ddns.net):"),
+        ("port", "RTSP port (odatda 554; bilmasangiz 554 yozing):"),
+        ("user", "Registrator logini (odatda admin):"),
+        ("password", "Registrator paroli:")]
 
     def wizard_input(self, chat, text):
         st = self.state[chat]
@@ -226,8 +232,52 @@ class Bot:
         if st["step"] < len(steps):
             return self.send(chat, steps[st["step"]][1])
         self.state[chat] = {"store_id": st["store_id"]}
+        if st["brand"] == "auto":
+            self.send(chat, "🔍 Registrator qidirilmoqda: markasi va kameralar soni aniqlanadi (1–2 daqiqa)...")
+            threading.Thread(target=self._finish_auto, args=(chat, st), daemon=True).start()
+            return
         self.send(chat, "⏳ Kameraga ulanmoqda (20 soniyagacha)...")
         threading.Thread(target=self._finish_camera, args=(chat, st), daemon=True).start()
+
+    def _finish_auto(self, chat, st):
+        from .discovery import discover
+        found = discover(st["host"], st["user"], st["password"], int(st["port"]))
+        if not found.channels:
+            return self.send(chat, "❌ Registrator topilmadi. Tekshiring:\n"
+                                   "• manzil to'g'rimi va do'kon routerida port ochilganmi (554 va ONVIF uchun 80/8000);\n"
+                                   "• login va parol to'g'rimi;\n"
+                                   "• registrator sozlamalarida RTSP yoki ONVIF yoqilganmi.\n"
+                                   f"Qayta urinish: «{BTN_ADD}».")
+        tmp = media_dir(self.s) / "frames"
+        tmp.mkdir(parents=True, exist_ok=True)
+        self.state.setdefault(chat, {"store_id": st["store_id"]})["found"] = dict(found.channels)
+        self.send(chat, f"✅ Topildi: {found.method}, {len(found.channels)} ta kamera. Kerakli kameralarni tanlang "
+                        f"(odam o'tadigan joylar: javon, kassa, eshik):",
+                  {"inline_keyboard": [[{"text": f"➕ Hammasini qo'shish ({len(found.channels)})",
+                                         "callback_data": "addall:0"}]]})
+        for ch, _ in found.channels:
+            p = tmp / f"found_{chat}_{ch}.jpg"
+            cv2.imwrite(str(p), found.frames[ch])
+            try:
+                self.tg.send_photo(chat, p, f"Kamera {ch}",
+                                   {"inline_keyboard": [[{"text": f"✅ Kamera {ch} ni qo'shish",
+                                                          "callback_data": f"addch:{ch}"}]]})
+            except TelegramError as e:
+                log.warning("sendPhoto: %s", e)
+
+    def _add_found(self, chat, channels: list[int]):
+        st = self.state.get(chat) or {}
+        found = st.get("found") or {}
+        if not found or not st.get("store_id"):
+            return self.send(chat, f"Ro'yxat eskirgan. Qaytadan «{BTN_ADD}» → Avtomatik.")
+        for ch in channels:
+            url = found.pop(ch, None)
+            if not url:
+                continue
+            cam_id = self.db.add_camera(st["store_id"], f"Kamera {ch}", "rtsp", self.vault.encrypt(url), channel=ch)
+            frame = cv2.imread(str(media_dir(self.s) / "frames" / f"found_{chat}_{ch}.jpg"))
+            if frame is not None:
+                self._send_frame(chat, cam_id, frame, f"✅ «Kamera {ch}» qo'shildi.")
 
     def _finish_camera(self, chat, st):
         brand = st["brand"]
@@ -333,6 +383,10 @@ class Bot:
                     self.state[chat] = {"store_id": store["id"]}
                 self.state[chat].update(brand=arg, step=0)
                 self.send(chat, self.WIZARD[arg][0][1])
+            elif action == "addch":
+                self._add_found(chat, [int(arg)])
+            elif action == "addall":
+                self._add_found(chat, sorted((self.state.get(chat) or {}).get("found") or {}))
             elif action == "camtest":
                 cam = self._own_camera(chat, int(arg))
                 if cam:

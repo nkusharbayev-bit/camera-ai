@@ -51,7 +51,7 @@ Telegram'da botga `/admin` yozing. Buyruqlar ro'yxati chiqsa, hammasi ishlayapti
    ```
    Bot **6 belgili kod** beradi. Do'konga sinov muddati avtomatik qo'shiladi (`TRIAL_DAYS`, standart 3 kun).
 2. Kodni do'kon egasiga yuboring. U botni ochib, kodni yozadi va do'konga ulanadi (sizga xabar keladi).
-3. Do'kon egasi botda **"➕ Kamera qo'shish"** ni bosadi:
+3. Do'kon egasi botda **"➕ Kamera qo'shish"** → **"🔍 Avtomatik — har qanday marka"** ni bosadi va faqat registrator manzili, porti, logini va parolini kiritadi. Bot o'zi aniqlaydi: avval ONVIF standarti, keyin Hikvision, Dahua/Imou, Uniview, XMEye/iCSee, TVT, Reolink va TP-Link manzil turlari. Registratordagi hamma kameralarni topib, rasmlari bilan yuboradi; keraklisi "✅ Qo'shish" bilan tanlanadi. (Avtomatik topilmasa, qo'lda kiritish usuli ham qoladi:)
    - markani tanlaydi (Hikvision / Dahua / RTSP manzil);
    - IP, port, login, parol va kanal raqamini kiritadi;
    - bot ulanadi va kameradan rasm yuboradi;

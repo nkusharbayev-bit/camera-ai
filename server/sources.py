@@ -83,6 +83,32 @@ def open_camera(cam: dict, vault: Vault, settings: Settings, fps: float | None =
     raise ValueError(f"Noma'lum kamera turi: {cam['kind']}")
 
 
+def _grab_with_timeout(url: str, timeout: float = 6.0):
+    """A single decoded frame from an RTSP/HTTP/file URL within `timeout` seconds, else None."""
+    import threading
+
+    box: dict = {}
+
+    def run():
+        try:
+            cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
+            for _ in range(30):     # skip grey frames before the first keyframe
+                ok, f = cap.read()
+                if not ok:
+                    break
+                box["frame"] = f
+                if f.std() > 3:
+                    break
+            cap.release()
+        except Exception:  # noqa: BLE001
+            pass
+
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    th.join(timeout)
+    return box.get("frame")
+
+
 def grab_frame(cam: dict, vault: Vault, settings: Settings, timeout: float = 20.0) -> np.ndarray:
     """Connects once and returns a single frame (used for 'test connection' and zone drawing)."""
     import threading

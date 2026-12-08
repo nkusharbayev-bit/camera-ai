@@ -387,3 +387,34 @@ def test_ishvaqti_command_and_no_offline_alarm_when_closed(env, monkeypatch):
     assert not any("tasvir kelmayapti" in t for t in fake.texts(OWNER))
     bot.handle(msg(OWNER, "/ishvaqti 24"))
     assert "work_hours" not in db.rules(st["id"])
+
+
+def test_auto_discovery_wizard(env, monkeypatch):
+    from server.discovery import Found
+    s, db, bot, fake = env
+    st = db.create_store("D", 3)
+    db.add_owner(st["id"], OWNER)
+    frame = np.full((360, 640, 3), 90, np.uint8)
+    calls = []
+
+    def fake_discover(host, user, password, port):
+        calls.append((host, user, password, port))
+        return Found("Hikvision", [(1, "rtsp://a:b@h:554/Streaming/Channels/102"),
+                                   (2, "rtsp://a:b@h:554/Streaming/Channels/202")], {1: frame, 2: frame})
+    monkeypatch.setattr("server.discovery.discover", fake_discover)
+    monkeypatch.setattr("threading.Thread.start", lambda self: self.run())
+    bot.handle(msg(OWNER, "➕ Kamera qo'shish"))
+    bot.handle({"callback_query": {"id": "1", "data": "brand:auto", "from": {"id": OWNER},
+                                   "message": {"message_id": 1, "chat": {"id": OWNER}}}})
+    for answer in ["shop.ddns.net", "554", "admin", "secret"]:
+        bot.handle(msg(OWNER, answer))
+    assert calls == [("shop.ddns.net", "admin", "secret", 554)]
+    assert any("Topildi: Hikvision, 2 ta kamera" in t for t in fake.texts(OWNER))
+    bot.handle({"callback_query": {"id": "2", "data": "addch:2", "from": {"id": OWNER},
+                                   "message": {"message_id": 2, "chat": {"id": OWNER}}}})
+    cams = db.cameras(st["id"])
+    assert [c["name"] for c in cams] == ["Kamera 2"]
+    bot.handle({"callback_query": {"id": "3", "data": "addall:0", "from": {"id": OWNER},
+                                   "message": {"message_id": 3, "chat": {"id": OWNER}}}})
+    assert sorted(c["name"] for c in db.cameras(st["id"])) == ["Kamera 1", "Kamera 2"]   # no duplicate of 2
+    assert bot.vault.decrypt(db.cameras(st["id"])[0]["url_enc"]).startswith("rtsp://")
