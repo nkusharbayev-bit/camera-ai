@@ -19,7 +19,8 @@ class Settings:
     secret_key: str = ""
     public_url: str = ""                  # https://<ip>.sslip.io — needed for the zone-drawing Mini App
     data_dir: Path = ROOT / "data" / "server"
-    model_path: Path = ROOT / "models" / "pose.onnx"
+    model_path: Path = ROOT / "models" / "pose_int8.onnx"   # INT8: ~20% faster, same alerts in tests
+    motion_gate: bool = True              # skip the AI on still frames (empty shop): ~7x cheaper when idle
     telegram_api: str = "https://api.telegram.org"
     trial_days: float = 3.0
     analysis_fps: float = 5.0             # frames per second analysed per camera
@@ -50,7 +51,8 @@ def load_settings() -> Settings:
         secret_key=e("SECRET_KEY", ""),
         public_url=e("PUBLIC_URL", "").rstrip("/"),
         data_dir=Path(e("DATA_DIR", str(ROOT / "data" / "server"))),
-        model_path=Path(e("MODEL_PATH", str(ROOT / "models" / "pose.onnx"))),
+        model_path=Path(e("MODEL_PATH", str(ROOT / "models" / "pose_int8.onnx"))),
+        motion_gate=e("MOTION_GATE", "1") == "1",
         telegram_api=e("TELEGRAM_API", "https://api.telegram.org").rstrip("/"),
         trial_days=float(e("TRIAL_DAYS", "3")),
         analysis_fps=float(e("ANALYSIS_FPS", "5")),

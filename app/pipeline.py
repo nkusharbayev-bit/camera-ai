@@ -65,8 +65,11 @@ def evidence_jpeg(frame: np.ndarray, bbox, max_width: int = 960) -> bytes:
 class CameraPipeline:
     def __init__(self, camera_id: str, camera_name: str, tracker: PersonTracker, zone_map: ZoneMap,
                  rules: Rules, store: EventStore, notifier, data_dir: Path, fps: float,
-                 clip_pre: float = 6.0, clip_post: float = 6.0, analyzer: BehaviorAnalyzer | None = None):
+                 clip_pre: float = 6.0, clip_post: float = 6.0, analyzer: BehaviorAnalyzer | None = None,
+                 gate=None):
         self.camera_id = camera_id
+        self.gate = gate              # app.motion.MotionGate: skip the detector while the scene is still
+        self._last_persons: list = []
         self.camera_name = camera_name
         self.tracker = tracker
         self.zone_map = zone_map
@@ -79,7 +82,10 @@ class CameraPipeline:
         self.event_ids: list[int] = []
 
     def process(self, frame_index: int, ts: float, frame: np.ndarray) -> np.ndarray:
-        persons = self.tracker.update(frame, frame_index)
+        if self.gate is None or self.gate.should_run(frame, ts):
+            persons = self._last_persons = self.tracker.update(frame, frame_index)
+        else:
+            persons = self._last_persons   # still scene: people are where they were
         alerts = self.analyzer.update(persons, ts, self.camera_id, self.zone_map, frame)
         observations = self.analyzer.last_observations.get(self.camera_id, [])
 

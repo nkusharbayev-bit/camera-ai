@@ -28,6 +28,7 @@ from app.zones import ZoneMap
 
 from .alerts import AlertSender, _remove
 from .crypto import Vault
+from .hours import is_open
 from .db import Database, StoreEvents
 from .settings import Settings, load_settings
 from .sources import open_camera
@@ -57,19 +58,26 @@ def _camera_loop(cam: dict, store_id: int, analyzer: BehaviorAnalyzer, sender: A
                  settings: Settings, vault: Vault, stop: threading.Event) -> None:
     from app.onnx_detector import OnnxPoseTracker
 
+    from app.motion import MotionGate
+
     name = cam["name"]
     zones = ZoneMap.from_dict(json.loads(cam["zones_json"]))
+    hours = db.rules(store_id).get("work_hours")
     while not stop.is_set():
+        if not is_open(hours):            # shop closed: don't even read the stream
+            stop.wait(60)
+            continue
         src = None
         try:
             src = open_camera(cam, vault, settings)
             tracker = OnnxPoseTracker(str(settings.model_path), conf=0.35, imgsz=settings.camera_imgsz, threads=1,
                                       fps=settings.analysis_fps)
             pipe = CameraPipeline(str(cam["id"]), name, tracker, zones, analyzer.rules, StoreEvents(db, store_id),
-                                  sender, media_dir(settings), settings.analysis_fps, 6, 6, analyzer=analyzer)
+                                  sender, media_dir(settings), settings.analysis_fps, 6, 6, analyzer=analyzer,
+                                  gate=MotionGate() if settings.motion_gate else None)
             n, t_beat = 0, time.time()
             for i, ts, frame in src.frames():
-                if stop.is_set():
+                if stop.is_set() or (hours and i % 300 == 0 and not is_open(hours)):
                     break
                 pipe.process(i, ts, frame)
                 n += 1

@@ -357,3 +357,33 @@ def test_new_store_asks_for_period(env):
     st3 = db.stores()[2]
     assert st3["paid_until"] == pytest.approx(time.time() + 7 * DAY, abs=10)
     assert db.one("SELECT COUNT(*) n FROM payments WHERE store_id=?", st3["id"])["n"] == 0   # trial is not a payment
+
+
+def test_work_hours_parsing_and_bot():
+    from datetime import datetime
+    from server.hours import TZ, is_open, parse_hours
+    assert parse_hours("08-23") == (480, 1380) and parse_hours("8:30-22:00") == (510, 1320)
+    with pytest.raises(ValueError):
+        parse_hours("25-30")
+    at = lambda h, m=0: datetime(2026, 12, 8, h, m, tzinfo=TZ)  # noqa: E731
+    assert is_open("08-23", at(12)) and not is_open("08-23", at(23, 30)) and not is_open("08-23", at(7, 59))
+    assert is_open("20-06", at(2)) and not is_open("20-06", at(12))      # overnight shop
+    assert is_open(None, at(3))                                          # not set = 24/7
+
+
+def test_ishvaqti_command_and_no_offline_alarm_when_closed(env, monkeypatch):
+    s, db, bot, fake = env
+    st = db.create_store("D", 30)
+    db.add_owner(st["id"], OWNER)
+    bot.handle(msg(OWNER, "/ishvaqti 08-23"))
+    assert db.rules(st["id"])["work_hours"] == "08-23"
+    bot.handle(msg(OWNER, "/ishvaqti 99-1"))
+    assert "❌" in fake.texts(OWNER)[-1] and db.rules(st["id"])["work_hours"] == "08-23"
+    cid = db.add_camera(st["id"], "Eshik", "rtsp", "x")
+    db.set_zones(cid, {"zones": [{"name": "e", "kind": "exit", "points": [[0, 0], [1, 0], [1, 1]]}]})
+    db.ex("UPDATE cameras SET updated_at=? WHERE id=?", time.time() - 3600, cid)
+    monkeypatch.setattr("server.bot.is_open", lambda h: False)          # shop closed now
+    bot.periodic()
+    assert not any("tasvir kelmayapti" in t for t in fake.texts(OWNER))
+    bot.handle(msg(OWNER, "/ishvaqti 24"))
+    assert "work_hours" not in db.rules(st["id"])

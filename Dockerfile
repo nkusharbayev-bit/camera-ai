@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app app
 COPY server server
 COPY models models
+COPY scripts scripts
 ENV PYTHONUNBUFFERED=1 DATA_DIR=/data
 VOLUME /data
 CMD ["python", "-m", "server.bot"]

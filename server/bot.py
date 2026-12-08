@@ -13,6 +13,7 @@ from pathlib import Path
 import cv2
 
 from .crypto import Vault
+from .hours import is_open, parse_hours
 from .db import DAY, REQUIRED_ZONES, Database, missing_zone_hint, store_zone_summary
 from .settings import Settings, load_settings
 from .sources import BRANDS, build_rtsp_url, grab_frame, mask_url
@@ -139,6 +140,7 @@ class Bot:
     def cmd_help(self, chat, arg, msg):
         lines = [f"{BTN_CAMERAS} — kameralar va zonalar", f"{BTN_ADD} — yangi kamera",
                  f"{BTN_STATUS} — obuna va signallar", f"{BTN_TEST} — video yuborib sinash",
+                 "/ishvaqti 08-23 — do'kon ish vaqti (yopiq paytda tahlil o'chadi)",
                  "/start KOD — do'konga ulanish"]
         if self.s.is_admin(chat):
             lines.append("\nAdmin: /admin")
@@ -394,7 +396,8 @@ class Bot:
                         "/uzaytir ID OY [SUMMA] — to'lovni qayd etish va obunani uzaytirish\n"
                         "/toxtat ID — to'xtatish · /yoq ID — qayta yoqish\n"
                         "/dokonlar — ro'yxat · /statistika — umumiy\n"
-                        "/qoida ID kalit qiymat — do'kon qoidasini o'zgartirish (masalan min_shelf_seconds 2.5)")
+                        "/qoida ID kalit qiymat — do'kon qoidasini o'zgartirish (masalan min_shelf_seconds 2.5)\n"
+                        "/ishvaqti ID 08-23 — ish vaqti (yopiq soatlarda tahlil o'chadi, server tejaladi)")
 
     PERIODS = [(3, "3 kun (sinov)"), (7, "7 kun"), (30, "1 oy"), (90, "3 oy"), (180, "6 oy"), (365, "12 oy")]
 
@@ -437,6 +440,36 @@ class Bot:
         self.send(chat, f"✅ #{s['id']} «{s['name']}» — {fmt_date(s['paid_until'])} gacha uzaytirildi.")
         for o in self.db.owner_chats(s["id"]):
             self.send(o, f"✅ To'lov qabul qilindi. Obuna {fmt_date(s['paid_until'])} gacha faol.")
+
+    def cmd_hours(self, chat, arg, msg=None):
+        """/ishvaqti 08-23  (owner)  ·  /ishvaqti ID 08-23  (admin)  ·  ... 24  = always on."""
+        parts = arg.split()
+        if self.s.is_admin(chat) and parts and parts[0].isdigit() and len(parts) == 2:
+            store = self.db.store(int(parts[0]))
+            value = parts[1]
+        else:
+            store = self.owner_store(chat)
+            value = parts[0] if parts else ""
+        if not store:
+            return self.send(chat, "Do'kon topilmadi.")
+        if not value:
+            cur = self.db.rules(store["id"]).get("work_hours") or "24 soat"
+            return self.send(chat, f"«{store['name']}» ish vaqti: {cur}\n"
+                                   f"O'zgartirish: /ishvaqti 08-23  (doim ishlashi uchun: /ishvaqti 24)\n"
+                                   f"Yopiq soatlarda kameralar tahlil qilinmaydi.")
+        rules = self.db.rules(store["id"])
+        if value in ("24", "0-24", "00-24"):
+            rules.pop("work_hours", None)
+            text = "24 soat"
+        else:
+            try:
+                parse_hours(value)
+            except ValueError as e:
+                return self.send(chat, f"❌ {e}")
+            rules["work_hours"] = value
+            text = value
+        self.db.ex("UPDATE stores SET rules_json=? WHERE id=?", json.dumps(rules), store["id"])
+        self.send(chat, f"✅ «{store['name']}» ish vaqti: {text}")
 
     def _set_status(self, chat, arg, status):
         if not arg.isdigit() or not self.db.store(int(arg)):
@@ -505,6 +538,8 @@ class Bot:
                 self.db.ex("UPDATE stores SET expired_notified_for=? WHERE id=?", s["paid_until"], s["id"])
             if not self.db.is_active(s):
                 continue
+            if not is_open(self.db.rules(s["id"]).get("work_hours")):
+                continue                     # closed: cameras are off on purpose
             for c in self.db.cameras(s["id"], enabled_only=True):
                 if not has_zones(c):
                     continue
@@ -554,6 +589,7 @@ class Bot:
 COMMANDS = {
     "/start": Bot.cmd_start, "/yordam": Bot.cmd_help, "/help": Bot.cmd_help, "/holat": Bot.cmd_status,
     "/kameralar": lambda b, c, a, m: b.cmd_cameras(c), "/kamera": lambda b, c, a, m: b.cmd_add_camera(c),
+    "/ishvaqti": Bot.cmd_hours,
 }
 ADMIN_COMMANDS = {
     "/admin": Bot.adm_help, "/yangi": Bot.adm_new, "/uzaytir": Bot.adm_extend, "/dokonlar": Bot.adm_list,
