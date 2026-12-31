@@ -72,6 +72,38 @@
              animation: pop .35s ease-out both; }
   #card.small li { font-size: 15.5px; padding: 8px 12px; margin-bottom: 7px; }
 
+
+  /* board: diagrams and problem sheets */
+  #board { background: #f6f7fb; overflow: hidden; }
+  #boardin { padding: 14px 14px 20px; height: 100%; overflow-y: auto; scrollbar-width: none; }
+  .flow { display: flex; flex-direction: column; align-items: stretch; gap: 0; margin-top: 4px; }
+  .fbox { display: flex; gap: 12px; align-items: center; background: #fff; border: 2px solid #d5dbe6; border-radius: 14px; padding: 9px 12px;
+          transition: all .3s; animation: pop .3s ease-out both; }
+  .fbox .fi { font-size: 30px; } .fbox b { display: block; font-size: 16.5px; } .fbox small { color: #556; font-size: 13.5px; }
+  .farr { text-align: center; font-size: 22px; color: #7a8599; line-height: 1.2; }
+  .farr.cut { color: #e0281e; font-size: 26px; font-weight: 700; }
+  .lit { border-color: #ffb020 !important; box-shadow: 0 0 0 4px rgba(255,176,32,.35); transform: scale(1.02); }
+  .sh h2 { margin: 2px 0 10px; font-size: 20px; color: #13233a; }
+  .pic { margin-bottom: 10px; }
+  .rw { display: flex; gap: 10px; background: #fff; border: 2px solid #e3e7ee; border-left-width: 6px; border-radius: 10px; padding: 8px 10px;
+        margin-bottom: 7px; font-size: 14.5px; line-height: 1.35; animation: pop .3s ease-out both; transition: all .3s; }
+  .rw .k { flex: 0 0 auto; font-weight: 700; white-space: nowrap; }
+  .rw.sign { border-left-color: #5b7cfa; } .rw.why { border-left-color: #9aa3b5; } .rw.fix { border-left-color: #2fa84f; }
+  .rw.stop { border-left-color: #e0281e; background: #fff4f3; } .rw.warn { border-left-color: #ff9f0a; background: #fff8ec; }
+  .rw.tip { border-left-color: #b06ad0; }
+  .nvr { background: #1d232c; color: #e8ecf2; border-radius: 10px; border: 6px solid #3a4250; font-size: 14px; overflow: hidden; }
+  .nvrt { background: #2c3e5c; padding: 7px 10px; font-weight: 700; }
+  .nvrb { padding: 10px; } .nvrb .it { padding: 6px 8px; border-radius: 6px; margin: 2px 0; background: #262e3a; }
+  .nvrb .it.sel { background: #ffb020; color: #111; font-weight: 700; }
+  .nvrb .inp2 { display: flex; justify-content: space-between; padding: 5px 8px; border-bottom: 1px solid #333c4a; }
+  .nvrb .inp2 b { font-family: "DejaVu Sans Mono"; color: #9fe3b0; }
+  .nvrs { font-size: 11px; color: #ff9d95; padding: 3px 10px 6px; }
+  .qr { width: 120px; height: 120px; margin: 8px auto; background:
+        conic-gradient(#000 25%, #fff 0 50%, #000 0 75%, #fff 0) 0 0/24px 24px; border: 8px solid #fff; }
+  .tl { display: flex; gap: 10px; align-items: flex-start; background: #fff; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px;
+        border: 2px solid #e3e7ee; animation: pop .3s ease-out both; transition: all .3s; font-size: 15px; }
+  .tl .dot { flex: 0 0 26px; height: 26px; border-radius: 50%; }
+
   #tap { position: fixed; width: 92px; height: 92px; margin: -46px 0 0 -46px; border-radius: 50%; pointer-events: none;
          background: rgba(255, 176, 32, .45); border: 6px solid #ffb020; opacity: 0; z-index: 99; transition: left .45s, top .45s; }
   #tap.on { animation: tap .6s ease-out; }
@@ -98,9 +130,11 @@
     <div id="page"></div>
   </div>
   <div class="view" id="card"></div>
+  <div class="view" id="board"><div id="boardin"></div></div>
 </div>
 </div>
 <div id="tap"></div>
-<script src="scenes.js"></script>
+<script src="engine.js"></script>
+<script src="scenario.js"></script>
 </body>
 </html>
